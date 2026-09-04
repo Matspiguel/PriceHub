@@ -1715,7 +1715,7 @@ function renderProdutos(){
       </div>
       <button class="btn btn-primary" id="btnAddProduto">+ Novo produto</button>
     </div>
-    <div class="search-row">
+    <div class="search-row" style="align-items:flex-end;">
       <input class="search-input" id="prodSearch" placeholder="Buscar produto..." value="${esc(produtosFilter)}">
       ${filtroSelectHtml('prodTipoSelect', 'Categoria', produtosTipoFilter, [
         {value:'todos', label:'Todas'},
