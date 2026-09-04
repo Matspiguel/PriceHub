@@ -1722,7 +1722,7 @@ function renderProdutos(){
       </div>
       ${filtroSelectHtml('prodTipoSelect', 'Categoria', produtosTipoFilter, [
         {value:'todos', label:'Todas'},
-        ...state.categoriasProduto.map(t=>({value:t, label:t})),
+        ...categoriasOrdenadas().map(t=>({value:t, label:t})),
       ])}
       <div class="field">
         <label>&nbsp;</label>
@@ -1744,6 +1744,12 @@ const TAG_PALETTE = ['tag-lanche','tag-combo','tag-bebida','tag-outro','tag-cat-
 function tagClass(tipo){
   const idx = state.categoriasProduto.indexOf(tipo);
   return TAG_PALETTE[(idx>=0?idx:0) % TAG_PALETTE.length];
+}
+// Versão só pra EXIBIÇÃO (filtros/selects) das categorias, em ordem alfabética
+// — a ordem "de cadastro" (state.categoriasProduto) continua controlando a
+// tela de gerenciar categorias e as cores das tags, sem mudar nada aí.
+function categoriasOrdenadas(){
+  return state.categoriasProduto.slice().sort((a,b)=>a.localeCompare(b,'pt-BR'));
 }
 
 function openCategoriasForm(){
@@ -1966,7 +1972,7 @@ function openProdutoForm(id){
         <div class="field">
           <label>Tipo</label>
           <select id="f_tipo">
-            ${state.categoriasProduto.map(t=>`<option value="${esc(t)}" ${produto&&produto.tipo===t?'selected':''}>${esc(t)}</option>`).join('')}
+            ${categoriasOrdenadas().map(t=>`<option value="${esc(t)}" ${produto&&produto.tipo===t?'selected':''}>${esc(t)}</option>`).join('')}
           </select>
         </div>
         <div class="field">
@@ -2661,7 +2667,7 @@ function filtrosResumoHtml(idSuffix){
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
       ${filtroSelectHtml(`resumoCatSelect${idSuffix}`, 'Categoria', resumoCategoriaFilter, [
         {value:'todos', label:'Todas'},
-        ...state.categoriasProduto.map(t=>({value:t, label:t})),
+        ...categoriasOrdenadas().map(t=>({value:t, label:t})),
       ])}
       ${filtroSelectHtml(`resumoQtdSelect${idSuffix}`, 'Mostrar', resumoQtdItens===Infinity?'todos':String(resumoQtdItens),
         [...RESUMO_OPCOES_QTD.map(n=>({value:String(n), label:String(n)})), {value:'todos', label:'Todos'}], 84)}
@@ -3283,7 +3289,7 @@ function renderVendasResumo(){
     <div style="margin-bottom:12px; max-width:220px;">
       ${filtroSelectHtml('vendasCatSelect', 'Categoria', vendasCategoriaFilter, [
         {value:'todos', label:'Todas'},
-        ...state.categoriasProduto.map(t=>({value:t, label:t})),
+        ...categoriasOrdenadas().map(t=>({value:t, label:t})),
       ])}
     </div>
     ${matriz.length ? `
