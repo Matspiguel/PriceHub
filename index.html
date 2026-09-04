@@ -1715,13 +1715,19 @@ function renderProdutos(){
       </div>
       <button class="btn btn-primary" id="btnAddProduto">+ Novo produto</button>
     </div>
-    <div class="search-row" style="align-items:flex-end;">
-      <input class="search-input" id="prodSearch" placeholder="Buscar produto..." value="${esc(produtosFilter)}">
+    <div class="field-row" style="grid-template-columns:2fr 1fr auto; margin-bottom:14px;">
+      <div class="field">
+        <label>Produto</label>
+        <input id="prodSearch" placeholder="Buscar produto..." value="${esc(produtosFilter)}">
+      </div>
       ${filtroSelectHtml('prodTipoSelect', 'Categoria', produtosTipoFilter, [
         {value:'todos', label:'Todas'},
         ...state.categoriasProduto.map(t=>({value:t, label:t})),
       ])}
-      <button class="btn btn-ghost btn-sm" id="btnGerenciarCategorias">⚙ Categorias</button>
+      <div class="field">
+        <label>&nbsp;</label>
+        <button class="btn btn-ghost btn-sm" id="btnGerenciarCategorias">⚙ Categorias</button>
+      </div>
     </div>
     <div class="table-wrap"><div id="prodTableWrap"></div></div>
   `;
