@@ -580,15 +580,15 @@ const firebaseConfig = {
 let db = null;
 try{
   firebase.initializeApp(firebaseConfig);
-  // Troque pela sua chave de site do reCAPTCHA v3 (veja o passo a passo que
-  // te enviei pra criar uma). Enquanto estiver com o valor de exemplo abaixo,
-  // o App Check não funciona de verdade — o app continua rodando normal,
-  // só sem essa proteção extra ainda.
-  const RECAPTCHA_V3_SITE_KEY = "6LdHcqgtAAAAADAVDury6Cuu-IxKpEzwmkSy8muk";
+  // Chave do reCAPTCHA Enterprise (o reCAPTCHA "clássico" foi descontinuado
+  // pelo Google — esta é a chave criada no Google Cloud Console, projeto
+  // "pastelaria-compras", chave chamada "PriceHub").
+  const RECAPTCHA_ENTERPRISE_SITE_KEY = "6LfEVqgtAAAAADcqaBBaqLzwuTIg4dml7prJLIX5";
   try{
-    if(RECAPTCHA_V3_SITE_KEY && !RECAPTCHA_V3_SITE_KEY.startsWith('COLE_AQUI')){
-      firebase.appCheck().activate(RECAPTCHA_V3_SITE_KEY, true);
-    }
+    firebase.appCheck().activate(
+      new firebase.appCheck.ReCaptchaEnterpriseProvider(RECAPTCHA_ENTERPRISE_SITE_KEY),
+      true
+    );
   }catch(e){ console.error('Erro ao ativar o App Check', e); }
   db = firebase.firestore();
 }catch(e){ console.error('Erro ao iniciar Firebase', e); }
