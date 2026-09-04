@@ -1160,6 +1160,28 @@ function esc(s){
   return String(s==null?'':s).replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
 
+// ===================== COMPONENTE: FILTRO DISCRETO (select) =====================
+// Um jeito só de desenhar "rótulo em cima + select embaixo" para filtros de
+// categoria/tipo. Antes, cada aba (Insumos, Produtos, Vendas, Resumo) montava
+// esse HTML do zero, cada uma com um estilo ligeiramente diferente — daqui
+// pra frente, mudar a aparência ou o comportamento desse filtro é uma
+// mudança só, em vez de repetir em 4 lugares.
+function filtroSelectHtml(id, label, valorAtual, opcoes, larguraMin){
+  // opcoes: array de {value, label}
+  return `
+    <div class="field" style="min-width:${larguraMin||150}px;">
+      <label style="font-size:11px;">${esc(label)}</label>
+      <select id="${id}">
+        ${opcoes.map(o=>`<option value="${esc(o.value)}" ${o.value===valorAtual?'selected':''}>${esc(o.label)}</option>`).join('')}
+      </select>
+    </div>
+  `;
+}
+function wireFiltroSelect(id, onChange){
+  const el = document.getElementById(id);
+  if(el) el.addEventListener('change', e=>onChange(e.target.value));
+}
+
 // ===================== TABS =====================
 function setupTabs(){
   document.querySelectorAll('.tab-btn').forEach(btn=>{
@@ -1248,36 +1270,24 @@ function renderInsumos(){
         <label>Descrição</label>
         <input id="insumoSearch" placeholder="Buscar por descrição..." value="${esc(insumosFilter)}">
       </div>
-      <div class="field">
-        <label>Grupo</label>
-        <select id="insumoCatSelect">
-          <option value="todos" ${insumosCategoriaFilter==='todos'?'selected':''}>Todos</option>
-          <option value="Ingrediente" ${insumosCategoriaFilter==='Ingrediente'?'selected':''}>Ingrediente</option>
-          <option value="Embalagem" ${insumosCategoriaFilter==='Embalagem'?'selected':''}>Embalagem</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Tipo</label>
-        <select id="insumoTipoSelect">
-          <option value="todos" ${insumosTipoFilter==='todos'?'selected':''}>Todos</option>
-          <option value="Comprado" ${insumosTipoFilter==='Comprado'?'selected':''}>Comprado</option>
-          <option value="Preparado" ${insumosTipoFilter==='Preparado'?'selected':''}>Ficha técnica</option>
-        </select>
-      </div>
+      ${filtroSelectHtml('insumoCatSelect', 'Grupo', insumosCategoriaFilter, [
+        {value:'todos', label:'Todos'},
+        {value:'Ingrediente', label:'Ingrediente'},
+        {value:'Embalagem', label:'Embalagem'},
+      ])}
+      ${filtroSelectHtml('insumoTipoSelect', 'Tipo', insumosTipoFilter, [
+        {value:'todos', label:'Todos'},
+        {value:'Comprado', label:'Comprado'},
+        {value:'Preparado', label:'Ficha técnica'},
+      ])}
     </div>
     <div class="table-wrap"><div id="insumoTableWrap"></div></div>
   `;
   document.getElementById('btnAddInsumo').addEventListener('click', ()=>openInsumoForm());
   document.getElementById('btnImportCompras').addEventListener('click', ()=>openImportComprasPicker());
   document.getElementById('insumoSearch').addEventListener('input', e=>{ insumosFilter=e.target.value; renderInsumoTable(); });
-  document.getElementById('insumoTipoSelect').addEventListener('change', e=>{
-    insumosTipoFilter = e.target.value;
-    renderInsumoTable();
-  });
-  document.getElementById('insumoCatSelect').addEventListener('change', e=>{
-    insumosCategoriaFilter = e.target.value;
-    renderInsumoTable();
-  });
+  wireFiltroSelect('insumoTipoSelect', v=>{ insumosTipoFilter=v; renderInsumoTable(); });
+  wireFiltroSelect('insumoCatSelect', v=>{ insumosCategoriaFilter=v; renderInsumoTable(); });
   renderInsumoTable();
 }
 
@@ -1705,23 +1715,25 @@ function renderProdutos(){
       </div>
       <button class="btn btn-primary" id="btnAddProduto">+ Novo produto</button>
     </div>
-    <div class="search-row">
-      <input class="search-input" id="prodSearch" placeholder="Buscar produto..." value="${esc(produtosFilter)}">
-      <div class="chip-filter" id="prodChips">
-        <button class="chip ${produtosTipoFilter==='todos'?'active':''}" data-tipo="todos">Todos</button>
-        ${state.categoriasProduto.map(t=>`<button class="chip ${produtosTipoFilter===t?'active':''}" data-tipo="${esc(t)}">${esc(t)}</button>`).join('')}
+    <div class="field-row" style="grid-template-columns:2fr 1fr auto; margin-bottom:14px;">
+      <div class="field">
+        <label>Produto</label>
+        <input id="prodSearch" placeholder="Buscar produto..." value="${esc(produtosFilter)}">
       </div>
-      <button class="btn btn-ghost btn-sm" id="btnGerenciarCategorias">⚙ Categorias</button>
+      ${filtroSelectHtml('prodTipoSelect', 'Categoria', produtosTipoFilter, [
+        {value:'todos', label:'Todas'},
+        ...categoriasOrdenadas().map(t=>({value:t, label:t})),
+      ])}
+      <div class="field">
+        <label>&nbsp;</label>
+        <button class="btn btn-ghost btn-sm" id="btnGerenciarCategorias">⚙ Categorias</button>
+      </div>
     </div>
     <div class="table-wrap"><div id="prodTableWrap"></div></div>
   `;
   document.getElementById('btnAddProduto').addEventListener('click', ()=>openProdutoForm());
   document.getElementById('prodSearch').addEventListener('input', e=>{ produtosFilter=e.target.value; renderProdutoTable(); });
-  document.getElementById('prodChips').addEventListener('click', e=>{
-    const btn = e.target.closest('.chip'); if(!btn) return;
-    produtosTipoFilter = btn.dataset.tipo;
-    renderProdutos();
-  });
+  wireFiltroSelect('prodTipoSelect', v=>{ produtosTipoFilter=v; renderProdutoTable(); });
   document.getElementById('btnGerenciarCategorias').addEventListener('click', openCategoriasForm);
   renderProdutoTable();
 }
@@ -1732,6 +1744,12 @@ const TAG_PALETTE = ['tag-lanche','tag-combo','tag-bebida','tag-outro','tag-cat-
 function tagClass(tipo){
   const idx = state.categoriasProduto.indexOf(tipo);
   return TAG_PALETTE[(idx>=0?idx:0) % TAG_PALETTE.length];
+}
+// Versão só pra EXIBIÇÃO (filtros/selects) das categorias, em ordem alfabética
+// — a ordem "de cadastro" (state.categoriasProduto) continua controlando a
+// tela de gerenciar categorias e as cores das tags, sem mudar nada aí.
+function categoriasOrdenadas(){
+  return state.categoriasProduto.slice().sort((a,b)=>a.localeCompare(b,'pt-BR'));
 }
 
 function openCategoriasForm(){
@@ -1954,7 +1972,7 @@ function openProdutoForm(id){
         <div class="field">
           <label>Tipo</label>
           <select id="f_tipo">
-            ${state.categoriasProduto.map(t=>`<option value="${esc(t)}" ${produto&&produto.tipo===t?'selected':''}>${esc(t)}</option>`).join('')}
+            ${categoriasOrdenadas().map(t=>`<option value="${esc(t)}" ${produto&&produto.tipo===t?'selected':''}>${esc(t)}</option>`).join('')}
           </select>
         </div>
         <div class="field">
@@ -2647,32 +2665,18 @@ const RESUMO_OPCOES_QTD = [5, 10, 20];
 function filtrosResumoHtml(idSuffix){
   return `
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
-      <div class="field" style="min-width:150px;">
-        <label style="font-size:11px;">Categoria</label>
-        <select id="resumoCatSelect${idSuffix}">
-          <option value="todos" ${resumoCategoriaFilter==='todos'?'selected':''}>Todas</option>
-          ${state.categoriasProduto.map(t=>`<option value="${esc(t)}" ${resumoCategoriaFilter===t?'selected':''}>${esc(t)}</option>`).join('')}
-        </select>
-      </div>
-      <div class="field" style="min-width:84px;">
-        <label style="font-size:11px;">Mostrar</label>
-        <select id="resumoQtdSelect${idSuffix}">
-          ${RESUMO_OPCOES_QTD.map(n=>`<option value="${n}" ${resumoQtdItens===n?'selected':''}>${n}</option>`).join('')}
-          <option value="todos" ${resumoQtdItens===Infinity?'selected':''}>Todos</option>
-        </select>
-      </div>
+      ${filtroSelectHtml(`resumoCatSelect${idSuffix}`, 'Categoria', resumoCategoriaFilter, [
+        {value:'todos', label:'Todas'},
+        ...categoriasOrdenadas().map(t=>({value:t, label:t})),
+      ])}
+      ${filtroSelectHtml(`resumoQtdSelect${idSuffix}`, 'Mostrar', resumoQtdItens===Infinity?'todos':String(resumoQtdItens),
+        [...RESUMO_OPCOES_QTD.map(n=>({value:String(n), label:String(n)})), {value:'todos', label:'Todos'}], 84)}
     </div>
   `;
 }
 function wireFiltrosResumo(idSuffix, onChange){
-  document.getElementById(`resumoCatSelect${idSuffix}`).addEventListener('change', e=>{
-    resumoCategoriaFilter = e.target.value;
-    onChange();
-  });
-  document.getElementById(`resumoQtdSelect${idSuffix}`).addEventListener('change', e=>{
-    resumoQtdItens = e.target.value==='todos' ? Infinity : parseInt(e.target.value,10);
-    onChange();
-  });
+  wireFiltroSelect(`resumoCatSelect${idSuffix}`, v=>{ resumoCategoriaFilter=v; onChange(); });
+  wireFiltroSelect(`resumoQtdSelect${idSuffix}`, v=>{ resumoQtdItens = v==='todos' ? Infinity : parseInt(v,10); onChange(); });
 }
 
 function renderResumo(){
@@ -3282,9 +3286,11 @@ function renderVendasResumo(){
 
     <div class="subhead">Matriz de engenharia de cardápio</div>
     <div class="field-help" style="margin-bottom:10px;">Cruza popularidade (quantidade vendida) com lucratividade por unidade, dividindo pela mediana — não pela média — pra um combo campeão de vendas não distorcer a classificação dos demais. Estrelas: promova. Vencedores: populares mas com margem baixa — considere ajustar preço/receita. Enigmas: lucrativos mas pouco pedidos — precisam de destaque. Cães: reavalie ou retire do cardápio.</div>
-    <div class="chip-filter" id="vendasCatChips" style="margin-bottom:12px;">
-      <button class="chip ${vendasCategoriaFilter==='todos'?'active':''}" data-tipo="todos">Todos</button>
-      ${state.categoriasProduto.map(t=>`<button class="chip ${vendasCategoriaFilter===t?'active':''}" data-tipo="${esc(t)}">${esc(t)}</button>`).join('')}
+    <div style="margin-bottom:12px; max-width:220px;">
+      ${filtroSelectHtml('vendasCatSelect', 'Categoria', vendasCategoriaFilter, [
+        {value:'todos', label:'Todas'},
+        ...categoriasOrdenadas().map(t=>({value:t, label:t})),
+      ])}
     </div>
     ${matriz.length ? `
     <div class="table-wrap">
@@ -3301,12 +3307,7 @@ function renderVendasResumo(){
     ` : `<div class="empty-state" style="padding:18px;">Nenhuma venda vinculada nesta categoria ainda.</div>`}
   `;
   wrap.querySelectorAll('.del-batch').forEach(b=>b.addEventListener('click', ()=>deleteVendaBatch(b.dataset.id)));
-  const vendasCatChips = document.getElementById('vendasCatChips');
-  if(vendasCatChips) vendasCatChips.addEventListener('click', e=>{
-    const btn = e.target.closest('.chip'); if(!btn) return;
-    vendasCategoriaFilter = btn.dataset.tipo;
-    renderVendasResumo();
-  });
+  wireFiltroSelect('vendasCatSelect', v=>{ vendasCategoriaFilter=v; renderVendasResumo(); });
 }
 
 // ===================== IMPORTAR COMPRAS (do app Controle de Compras) =====================
