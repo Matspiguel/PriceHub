@@ -997,6 +997,10 @@ function showLogin(mode){
 function hideLogin(){
   document.getElementById('loginOverlay').classList.remove('open');
   document.getElementById('app').classList.add('ready');
+  // Esvazia o formulário de login da página de vez (não só esconde) — assim
+  // nenhum campo de senha "fantasma" com texto antigo continua no DOM
+  // confundindo o gerenciador de senha do navegador em telas seguintes.
+  document.getElementById('loginCard').innerHTML = '';
 }
 
 const PERGUNTAS_SEGURANCA = [
@@ -1018,8 +1022,8 @@ function renderLoginCard(mode){
       </div>
       <div class="login-error" id="loginErr"></div>
       <div class="field" style="margin-bottom:10px;"><label>Seu nome</label><input id="su_nome" placeholder="Ex: Marina"></div>
-      <div class="field" style="margin-bottom:10px;"><label>Usuário (login)</label><input id="su_user" placeholder="Ex: marina"></div>
-      <div class="field" style="margin-bottom:10px;"><label>Senha</label><input id="su_pass" type="password" placeholder="Mínimo 4 caracteres"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Usuário (login)</label><input id="su_user" placeholder="Ex: marina" autocomplete="off"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Senha</label><input id="su_pass" type="password" placeholder="Mínimo 4 caracteres" autocomplete="off"></div>
       <div class="field" style="margin-bottom:10px;">
         <label>Pergunta de segurança (para recuperar acesso)</label>
         <select id="su_pergunta">${PERGUNTAS_SEGURANCA.map(p=>`<option>${esc(p)}</option>`).join('')}</select>
@@ -1059,8 +1063,8 @@ function renderLoginCard(mode){
         <p>Informe seu usuário e senha para acessar o painel.</p>
       </div>
       <div class="login-error" id="loginErr"></div>
-      <div class="field" style="margin-bottom:10px;"><label>Usuário</label><input id="li_user" placeholder="Seu usuário"></div>
-      <div class="field" style="margin-bottom:10px;"><label>Senha</label><input id="li_pass" type="password" placeholder="Sua senha"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Usuário</label><input id="li_user" placeholder="Seu usuário" autocomplete="off"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Senha</label><input id="li_pass" type="password" placeholder="Sua senha" autocomplete="off"></div>
       <button class="btn btn-primary" id="li_go" style="width:100%; justify-content:center;">Entrar</button>
       <div class="login-switch"><a id="li_esqueci">Esqueci minha senha</a></div>
     `;
@@ -1097,7 +1101,7 @@ function renderRecuperarCard(){
       <p>Informe seu usuário para ver sua pergunta de segurança.</p>
     </div>
     <div class="login-error" id="loginErr"></div>
-    <div class="field" style="margin-bottom:16px;"><label>Usuário</label><input id="rc_user" placeholder="Seu usuário"></div>
+    <div class="field" style="margin-bottom:16px;"><label>Usuário</label><input id="rc_user" placeholder="Seu usuário" autocomplete="off"></div>
     <button class="btn btn-primary" id="rc_buscar" style="width:100%; justify-content:center;">Continuar</button>
     <div class="login-switch"><a id="rc_voltar">Voltar para o login</a></div>
   `;
@@ -1145,7 +1149,7 @@ function renderRecuperarNovaSenha(){
       <p>Resposta certa! Defina uma nova senha para ${esc(u.nome)}.</p>
     </div>
     <div class="login-error" id="loginErr"></div>
-    <div class="field" style="margin-bottom:16px;"><label>Nova senha</label><input id="rc_novasenha" type="password" placeholder="Mínimo 4 caracteres"></div>
+    <div class="field" style="margin-bottom:16px;"><label>Nova senha</label><input id="rc_novasenha" type="password" placeholder="Mínimo 4 caracteres" autocomplete="off"></div>
     <button class="btn btn-primary" id="rc_salvar" style="width:100%; justify-content:center;">Salvar e entrar</button>
   `;
   document.getElementById('rc_salvar').addEventListener('click', async ()=>{
@@ -4020,8 +4024,8 @@ function openUserForm(){
     <div class="modal-head"><h3>Adicionar pessoa</h3><button class="modal-close" id="mClose">&times;</button></div>
     <div class="modal-body">
       <div class="field" style="margin-bottom:10px;"><label>Nome</label><input id="u_nome" placeholder="Ex: João"></div>
-      <div class="field" style="margin-bottom:10px;"><label>Usuário (login)</label><input id="u_user" placeholder="Ex: joao"></div>
-      <div class="field" style="margin-bottom:10px;"><label>Senha</label><input id="u_pass" type="password" placeholder="Mínimo 4 caracteres"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Usuário (login)</label><input id="u_user" placeholder="Ex: joao" autocomplete="off"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Senha</label><input id="u_pass" type="password" placeholder="Mínimo 4 caracteres" autocomplete="off"></div>
       <div class="field" style="margin-bottom:10px;">
         <label>Pergunta de segurança (para recuperar acesso)</label>
         <select id="u_pergunta">${PERGUNTAS_SEGURANCA.map(p=>`<option>${esc(p)}</option>`).join('')}</select>
@@ -4059,7 +4063,7 @@ function resetPassword(id){
   openModal(`
     <div class="modal-head"><h3>Redefinir senha de ${esc(u.nome)}</h3><button class="modal-close" id="mClose">&times;</button></div>
     <div class="modal-body">
-      <div class="field" style="margin-bottom:10px;"><label>Nova senha</label><input id="rp_pass" type="password" placeholder="Mínimo 4 caracteres"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Nova senha</label><input id="rp_pass" type="password" placeholder="Mínimo 4 caracteres" autocomplete="off"></div>
       <div class="divider"></div>
       <div class="field-help" style="margin-bottom:10px;">${u.pergunta?'Pergunta de segurança já configurada — pode atualizar abaixo se quiser.':'Este usuário ainda não tem pergunta de segurança — vale configurar agora para permitir recuperação de acesso no futuro.'}</div>
       <div class="field" style="margin-bottom:10px;">
