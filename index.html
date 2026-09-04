@@ -464,6 +464,10 @@ tbody tr:hover{background:var(--surface-2);}
         Pendências
         <span id="badgePendencias" class="badge-count" style="display:none;"></span>
       </button>
+      <button class="tab-btn" data-tab="compras">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 002-1.61L23 6H6"/></svg>
+        Compras
+      </button>
       <button class="tab-btn" data-tab="insumos">
         <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
         Insumos
@@ -507,6 +511,7 @@ tbody tr:hover{background:var(--surface-2);}
   <main id="main">
     <div id="panel-resumo" class="panel active"></div>
     <div id="panel-pendencias" class="panel"></div>
+    <div id="panel-compras" class="panel"></div>
     <div id="panel-insumos" class="panel"></div>
     <div id="panel-bases" class="panel"></div>
     <div id="panel-produtos" class="panel"></div>
@@ -598,7 +603,115 @@ const STATE_DOC = () => db.collection('app_data').doc('pricing_state');
 let state = null; // { insumos, bases, produtos, custoFixo, colaboradores, vendas, vendaBatches, usuarios }
 let saveTimer = null;
 
+// ===================== INTEGRAÇÃO COM O CONTROLE DE COMPRAS =====================
+// O Controle de Compras é outro app, com seu próprio arquivo e sua própria
+// interface — mas os dois usam o MESMO projeto Firebase. Aqui o Painel só
+// LÊ as coleções `catalogo` e `compras` que aquele app já alimenta; nunca
+// escreve nelas. Registrar uma compra continua sendo feito só lá, no dia a
+// dia normal — o Painel apenas usa esse dado, uma vez, pra trazer o
+// histórico de compras já registrado pra dentro do próprio Painel (ver
+// "Importação do histórico", mais abaixo). Depois que o Controle de Compras
+// for desligado, essa importação simplesmente não traz mais nada de novo.
+function ultimaCompraDoInsumo(insumoId){
+  const doInsumo = (state.compras||[]).filter(c=>c.insumoId===insumoId);
+  if(doInsumo.length===0) return null;
+  return doInsumo.slice().sort((a,b)=>(b.data||'').localeCompare(a.data||''))[0];
+}
+
+// Atualiza o custo do insumo com base na compra mais recente registrada pra
+// ele — chamado toda vez que uma compra nativa é criada/editada/apagada, ou
+// depois de importar histórico do Controle de Compras.
+function atualizarCustoPelaUltimaCompra(insumoId){
+  const ins = getInsumo(insumoId);
+  if(!ins) return;
+  const ultima = ultimaCompraDoInsumo(insumoId);
+  if(!ultima || !ultima.quantidade) return;
+  const unidCompra = ultima.unidQuantoVem || ins.unidQuantoVem;
+  const fator = fatorConversao(unidCompra, ins.medida);
+  ins.precoCompra = ultima.valorPago;
+  ins.quantoVem = ultima.quantidade;
+  ins.unidQuantoVem = unidCompra;
+  ins.custoMedida = fator ? (ultima.valorPago/ultima.quantidade)/fator : ultima.valorPago/ultima.quantidade;
+  ins.ultimaCompraData = ultima.data;
+}
+
+// ---- Importação (uma vez) do histórico do Controle de Compras ----
+// NÃO é uma sincronização contínua — é uma ação sob demanda, só pra trazer
+// o que já foi comprado no app antigo enquanto os dois convivem durante a
+// transição. Cada compra externa só entra uma vez em state.compras
+// (controlado por `importadoDeId`), então rodar de novo depois só traz o
+// que for realmente novo lá.
+let catalogoCompras = [];  // espelho temporário de db.collection('catalogo'), só durante a importação
+let comprasExternas = [];  // espelho temporário de db.collection('compras'), só durante a importação
+
+async function carregarDadosCompras(){
+  try{
+    const [catSnap, comprasSnap] = await Promise.all([
+      db.collection('catalogo').get(),
+      db.collection('compras').get(),
+    ]);
+    catalogoCompras = catSnap.docs.map(d=>({id:d.id, ...d.data()}));
+    comprasExternas = comprasSnap.docs.map(d=>({id:d.id, ...d.data()}));
+  }catch(e){
+    console.error('Erro ao carregar dados do Controle de Compras', e);
+    catalogoCompras = []; comprasExternas = [];
+  }
+}
+
+// Tenta ligar sozinho só quando não há ambiguidade nenhuma (nome idêntico,
+// só um candidato); o resto fica pra revisão manual — errar uma ligação
+// silenciosamente seria pior do que perguntar.
+function tentarVincularAutomaticamente(){
+  catalogoCompras.forEach(item=>{
+    const jaLigado = state.insumos.some(i=>i.vinculoCompraId===item.id);
+    if(jaLigado) return;
+    const nomeAlvo = normalizeNome(item.nome);
+    const candidatos = state.insumos.filter(i=>!i.vinculoCompraId && normalizeNome(i.nome)===nomeAlvo);
+    if(candidatos.length===1) candidatos[0].vinculoCompraId = item.id;
+  });
+}
+
+// Traz pra dentro de state.compras (nativo) todo o histórico externo que já
+// está ligado a algum insumo, sem duplicar nada que já tenha sido trazido antes.
+function importarHistoricoDeCompras(){
+  const jaImportados = new Set((state.compras||[]).map(c=>c.importadoDeId).filter(Boolean));
+  const insumosAfetados = new Set();
+  let importadas = 0;
+  comprasExternas.forEach(c=>{
+    if(jaImportados.has(c.id)) return;
+    const insumo = state.insumos.find(i=>i.vinculoCompraId===c.itemId);
+    if(!insumo) return;
+    const unidMap = UNIDADE_COMPRAS_MAP[c.unidade] || {unidQuantoVem: insumo.unidQuantoVem};
+    state.compras.push({
+      id: uid('compra'), insumoId: insumo.id, quantidade: c.quantidade||0, valorPago: c.valorPago||0,
+      data: c.data||'', unidQuantoVem: unidMap.unidQuantoVem, importadoDeId: c.id,
+    });
+    insumosAfetados.add(insumo.id);
+    importadas++;
+  });
+  insumosAfetados.forEach(id=>atualizarCustoPelaUltimaCompra(id));
+  return importadas;
+}
+
+async function importarHistoricoControleCompras(){
+  toast('Buscando histórico de compras...');
+  await carregarDadosCompras();
+  tentarVincularAutomaticamente();
+  if(itensCompraSemVinculo().length>0){
+    // Ainda tem item sem dono claro — deixa o usuário resolver isso primeiro,
+    // a importação de fato acontece só depois de confirmar os vínculos.
+    renderRevisaoVinculoCompras();
+    return;
+  }
+  const n = importarHistoricoDeCompras();
+  scheduleSave();
+  recalcBases();
+  renderAll();
+  toast(n>0 ? `${n} compra(s) importada(s) do histórico` : 'Nenhuma compra nova pra importar');
+}
+
 function uid(prefix){ return prefix + Math.random().toString(36).slice(2,9); }
+function todayISO(){ return new Date().toISOString().slice(0,10); }
 
 function getSeed(){
   const raw = document.getElementById('seed-data').textContent;
@@ -608,6 +721,7 @@ function getSeed(){
 
 // Bring old-shape data (v1, or raw seed) up to the current shape.
 function migrateState(s){
+  if(!s.compras) s.compras = []; // histórico de compras nativo do Painel (Etapa 1 da integração financeira)
   if(!s.custoFixo) s.custoFixo = {};
   const cf = s.custoFixo;
   if(!cf.pessoal){
@@ -654,6 +768,7 @@ function migrateState(s){
       ins.custoMedida = (ins.precoCompra/ins.quantoVem)/fator;
     }
     if(!ins.categoria) ins.categoria = 'Ingrediente';
+    if(ins.vinculoCompraId===undefined) ins.vinculoCompraId = null;
   });
   // Categorias de produto: começam com as 4 originais, mas o usuário pode
   // renomear, remover ou criar outras (Pastel, Beiju, Cachorro Quente...).
@@ -1289,6 +1404,155 @@ async function init(){
 }
 init();
 
+// ===================== COMPRAS TAB (nativo) =====================
+let comprasFilter = '';
+
+function renderCompras(){
+  const el = document.getElementById('panel-compras');
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Compras</h2>
+        <p>Registre aqui as compras de insumos — o custo de cada insumo é atualizado sozinho pela compra mais recente registrada.</p>
+      </div>
+      <button class="btn btn-primary" id="btnAddCompra">+ Registrar compra</button>
+    </div>
+    <div class="field-row" style="margin-bottom:14px;">
+      <div class="field" style="grid-column:1/-1;">
+        <label>Buscar por insumo</label>
+        <input id="compraSearch" placeholder="Buscar por insumo..." value="${esc(comprasFilter)}">
+      </div>
+    </div>
+    <div class="table-wrap"><div id="compraTableWrap"></div></div>
+  `;
+  document.getElementById('btnAddCompra').addEventListener('click', ()=>openCompraForm());
+  document.getElementById('compraSearch').addEventListener('input', e=>{ comprasFilter=e.target.value; renderCompraTable(); });
+  renderCompraTable();
+}
+
+function renderCompraTable(){
+  const wrap = document.getElementById('compraTableWrap');
+  let list = state.compras.slice();
+  if(comprasFilter.trim()){
+    const q = comprasFilter.trim().toUpperCase();
+    list = list.filter(c=>{ const ins = getInsumo(c.insumoId); return ins && ins.nome.toUpperCase().includes(q); });
+  }
+  list.sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+  if(list.length===0){
+    wrap.innerHTML = emptyStateHtml('Nenhuma compra registrada', 'Registre a primeira compra, ou importe o histórico do Controle de Compras na aba Insumos.');
+    return;
+  }
+  const totalPeriodo = list.reduce((s,c)=>s+(c.valorPago||0),0);
+  wrap.innerHTML = `
+    <div style="padding:12px 16px; border-bottom:1px solid var(--border); font-size:12.5px;" class="muted">
+      ${list.length} compra(s) nesta lista · total: <b style="color:var(--ink);">${fmtR$(totalPeriodo)}</b>
+    </div>
+    <table>
+      <thead><tr><th>Data</th><th>Insumo</th><th>Quantidade</th><th>Valor pago</th><th></th></tr></thead>
+      <tbody>
+        ${list.map(c=>{
+          const ins = getInsumo(c.insumoId);
+          return `<tr data-id="${c.id}">
+            <td>${c.data ? c.data.split('-').reverse().join('/') : '—'}</td>
+            <td>${ins?esc(ins.nome):'<span class="muted">(insumo removido)</span>'}${c.importadoDeId?' <span class="tag" style="background:var(--surface-2); color:var(--ink-soft); font-size:10px;">importada</span>':''}</td>
+            <td class="num">${fmtNum(c.quantidade)} ${esc(c.unidQuantoVem||'')}</td>
+            <td class="num">${fmtR$(c.valorPago)}</td>
+            ${acoesLinhaHtml(c.id, [
+              {classe:'edit-compra', icone:'✎', titulo:'Editar'},
+              {classe:'del-compra', icone:'🗑', titulo:'Excluir', tipo:'danger'},
+            ])}
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+  wireAcoesLinha(wrap, {
+    '.edit-compra': id=>openCompraForm(id),
+    '.del-compra': id=>deleteCompra(id),
+  });
+}
+
+function openCompraForm(id){
+  const compra = id ? state.compras.find(c=>c.id===id) : null;
+  const isEdit = !!compra;
+  const insumosComprados = state.insumos.filter(i=>i.tipo==='Comprado').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  openModal(`
+    <div class="modal-head"><h3>${isEdit?'Editar compra':'Registrar compra'}</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-body">
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
+          <label>Insumo</label>
+          <select id="f_insumo">
+            <option value="">Selecione...</option>
+            ${insumosComprados.map(i=>`<option value="${i.id}" ${compra&&compra.insumoId===i.id?'selected':''}>${esc(i.nome)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Data da compra</label>
+          <input id="f_data" type="date" value="${compra?compra.data:todayISO()}">
+        </div>
+        <div class="field">
+          <label>Quantidade</label>
+          <input id="f_qtde" type="number" step="0.01" min="0" value="${compra?compra.quantidade:''}" placeholder="0,00">
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Valor pago (R$)</label>
+          <input id="f_valor" type="number" step="0.01" min="0" value="${compra?compra.valorPago:''}" placeholder="0,00">
+        </div>
+      </div>
+      <div class="field-help">A quantidade é na mesma unidade de compra já cadastrada no insumo (ex: se o insumo é comprado por Quilo, informe aqui em quilos).</div>
+    </div>
+    <div class="modal-foot">
+      ${isEdit?`<button class="btn btn-danger-ghost" id="mDelete">Excluir</button>`:''}
+      <button class="btn btn-ghost" id="mCancel">Cancelar</button>
+      <button class="btn btn-primary" id="mSave">Salvar</button>
+    </div>
+  `);
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mCancel').addEventListener('click', closeModal);
+  if(isEdit) document.getElementById('mDelete').addEventListener('click', ()=>{ closeModal(); deleteCompra(id); });
+  document.getElementById('mSave').addEventListener('click', ()=>{
+    const insumoId = document.getElementById('f_insumo').value;
+    const data = document.getElementById('f_data').value;
+    const quantidade = parseFloat(document.getElementById('f_qtde').value)||0;
+    const valorPago = parseFloat(document.getElementById('f_valor').value)||0;
+    if(!insumoId){ toast('Selecione um insumo'); return; }
+    if(!data){ toast('Informe a data da compra'); return; }
+    if(quantidade<=0 || valorPago<=0){ toast('Informe quantidade e valor pago'); return; }
+    const ins = getInsumo(insumoId);
+    if(isEdit){
+      compra.insumoId = insumoId; compra.data = data; compra.quantidade = quantidade; compra.valorPago = valorPago;
+      compra.unidQuantoVem = ins.unidQuantoVem;
+    }else{
+      state.compras.push({id: uid('compra'), insumoId, data, quantidade, valorPago, unidQuantoVem: ins.unidQuantoVem});
+    }
+    atualizarCustoPelaUltimaCompra(insumoId);
+    scheduleSave();
+    closeModal();
+    recalcBases();
+    renderAll();
+    toast('Compra salva');
+  });
+}
+
+function deleteCompra(id){
+  confirmDialog('Excluir esta compra? O custo do insumo será recalculado com base na compra anterior, se houver.', 'Excluir compra').then(ok=>{
+    if(!ok) return;
+    const compra = state.compras.find(c=>c.id===id);
+    const insumoId = compra ? compra.insumoId : null;
+    state.compras = state.compras.filter(c=>c.id!==id);
+    if(insumoId) atualizarCustoPelaUltimaCompra(insumoId);
+    scheduleSave();
+    recalcBases();
+    renderAll();
+    toast('Compra excluída');
+  });
+}
+
 // ===================== INSUMOS TAB =====================
 let insumosFilter = '';
 let insumosTipoFilter = 'todos';
@@ -1303,7 +1567,7 @@ function renderInsumos(){
         <p>Ingredientes comprados e itens preparados (fichas técnicas) que entram nas receitas.</p>
       </div>
       <div style="display:flex; gap:8px;">
-        <button class="btn btn-ghost" id="btnImportCompras">⬇ Importar compras</button>
+        <button class="btn btn-ghost" id="btnImportarHistorico" title="Traz pro Painel as compras já registradas no Controle de Compras, uma vez">⬇ Importar histórico de Compras</button>
         <button class="btn btn-primary" id="btnAddInsumo">+ Novo insumo</button>
       </div>
     </div>
@@ -1326,7 +1590,7 @@ function renderInsumos(){
     <div class="table-wrap"><div id="insumoTableWrap"></div></div>
   `;
   document.getElementById('btnAddInsumo').addEventListener('click', ()=>openInsumoForm());
-  document.getElementById('btnImportCompras').addEventListener('click', ()=>openImportComprasPicker());
+  document.getElementById('btnImportarHistorico').addEventListener('click', importarHistoricoControleCompras);
   document.getElementById('insumoSearch').addEventListener('input', e=>{ insumosFilter=e.target.value; renderInsumoTable(); });
   wireFiltroSelect('insumoTipoSelect', v=>{ insumosTipoFilter=v; renderInsumoTable(); });
   wireFiltroSelect('insumoCatSelect', v=>{ insumosCategoriaFilter=v; renderInsumoTable(); });
@@ -1358,7 +1622,7 @@ function renderInsumoTable(){
         ${list.map(i=>`
           <tr data-id="${i.id}" class="insumo-row">
             <td>${esc(i.nome)}${i.naoCadastrado?'<div class="warn-flag">⚠ preencher custo</div>':''}</td>
-            <td><span class="tag ${i.tipo==='Preparado'?'tag-preparado':'tag-comprado'}">${i.tipo==='Preparado'?'Ficha técnica':'Comprado'}</span>${(i.categoria==='Embalagem')?' <span class="tag" style="background:var(--violet-soft); color:var(--violet);">Embalagem</span>':''}</td>
+            <td><span class="tag ${i.tipo==='Preparado'?'tag-preparado':'tag-comprado'}">${i.tipo==='Preparado'?'Ficha técnica':'Comprado'}</span>${(i.categoria==='Embalagem')?' <span class="tag" style="background:var(--violet-soft); color:var(--violet);">Embalagem</span>':''}${i.vinculoCompraId?` <span class="tag" style="background:var(--green-soft); color:var(--green);" title="Custo atualizado automaticamente pela última compra registrada${i.ultimaCompraData?' em '+esc(i.ultimaCompraData.split('-').reverse().join('/')):''}">🔗 via Compras</span>`:''}</td>
             <td class="num">${i.tipo==='Preparado'?'<span class="muted">—</span>':fmtR$(i.precoCompra)}</td>
             <td class="num">${i.tipo==='Preparado'?'<span class="muted">—</span>':fmtNum(i.quantoVem)+' '+esc(i.unidQuantoVem||'')}</td>
             <td>${esc(i.medida)}</td>
@@ -1406,6 +1670,16 @@ function openInsumoForm(id){
           <div class="field-help">Só afeta em qual lista este insumo aparece na hora de montar um produto — o cálculo de custo é o mesmo.</div>
         </div>
       </div>
+      ${ins&&ins.vinculoCompraId?`
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
+          <div class="field-help" style="padding:9px 11px; border-radius:8px; background:var(--green-soft); color:var(--ink); display:flex; align-items:center; justify-content:space-between; gap:10px;">
+            <span>🔗 Custo atualizado automaticamente pela última compra registrada no Controle de Compras${ins.ultimaCompraData?' em '+esc(ins.ultimaCompraData.split('-').reverse().join('/')):''}. Editar o preço abaixo à mão será substituído na próxima atualização de compras.</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDesvincularCompra" style="flex-shrink:0; white-space:nowrap;">Desvincular</button>
+          </div>
+        </div>
+      </div>
+      `:''}
       <div class="field-row">
         <div class="field">
           <label>Preço de compra (R$)</label>
@@ -1466,6 +1740,16 @@ function openInsumoForm(id){
   document.getElementById('mClose').addEventListener('click', closeModal);
   document.getElementById('mCancel').addEventListener('click', closeModal);
   if(isEdit) document.getElementById('mDelete').addEventListener('click', ()=>{ closeModal(); deleteInsumo(id); });
+  const btnDesvincular = document.getElementById('btnDesvincularCompra');
+  if(btnDesvincular) btnDesvincular.addEventListener('click', async ()=>{
+    const ok = await confirmDialog('Desvincular este insumo do Controle de Compras? O custo dele passa a ser só o que você editar aqui manualmente, sem atualizar sozinho.', 'Desvincular');
+    if(!ok) return;
+    ins.vinculoCompraId = null;
+    scheduleSave();
+    closeModal();
+    renderAll();
+    toast('Insumo desvinculado');
+  });
   document.getElementById('mSave').addEventListener('click', ()=>{
     const nome = document.getElementById('f_nome').value.trim();
     if(!nome){ toast('Informe o nome do insumo'); return; }
@@ -3360,16 +3644,14 @@ function renderVendasResumo(){
   wireFiltroSelect('vendasCatSelect', v=>{ vendasCategoriaFilter=v; renderVendasResumo(); });
 }
 
-// ===================== IMPORTAR COMPRAS (do app Controle de Compras) =====================
-// Maps the "unidade" vocabulary used by the compras app to our insumo model
-// (unidQuantoVem = purchase unit, medida = recipe-usage unit).
-// Which units make sense to register a purchase in, and how to convert the
-// purchased quantity into the "quanto vem" field of an insumo (which is always
-// expressed in the SAME unit as unidQuantoVem: kg→"QUILO", litro→"LITRO" etc).
-// Getting this conversion right matters a lot: the app recomputes custoMedida
-// from precoCompra÷quantoVem on every load, so if quantoVem is left in the
-// wrong unit (e.g. 300 grams saved as "300 QUILO"), the cost silently becomes
-// wrong the next time the page loads — not just at import time.
+// ===================== VÍNCULO COM O CONTROLE DE COMPRAS =====================
+// Tela de conferência usada durante a importação única do histórico (ver
+// importarHistoricoControleCompras, lá em cima, perto da inicialização do
+// Firebase) — só aparece quando existe algo sem dono claro pra resolver.
+//
+// Mapeia o vocabulário de "unidade" do Controle de Compras (kg, litro,
+// pacote...) para o modelo de insumo do Painel (unidQuantoVem = unidade de
+// compra, medida = unidade de uso na receita).
 const UNIDADE_COMPRAS_MAP = {
   'kg':      {unidQuantoVem:'QUILO',   medida:'Grama',   paraQuantoVem: q=>q},
   'g':       {unidQuantoVem:'QUILO',   medida:'Grama',   paraQuantoVem: q=>q/1000},
@@ -3382,161 +3664,103 @@ const UNIDADE_COMPRAS_MAP = {
   'botijão': {unidQuantoVem:'UNIDADE', medida:'Unidade', paraQuantoVem: q=>q},
 };
 
-let pendingComprasImport = null;
-
-function openImportComprasPicker(){
-  const input = document.createElement('input');
-  input.type = 'file'; input.accept = '.json';
-  input.addEventListener('change', e=>{
-    if(e.target.files[0]) handleComprasFile(e.target.files[0]);
-  });
-  input.click();
+// A compra mais recente, no histórico EXTERNO (Controle de Compras), pra um
+// item do catálogo — usado só pra dar contexto na tela de revisão abaixo,
+// antes de importar (depois de importado, quem manda é ultimaCompraDoInsumo,
+// que olha state.compras nativo).
+function ultimaCompraExternaDoItem(catalogoId){
+  const doItem = comprasExternas.filter(c=>c.itemId===catalogoId);
+  if(doItem.length===0) return null;
+  return doItem.slice().sort((a,b)=>(b.data||'').localeCompare(a.data||''))[0];
 }
 
-function handleComprasFile(file){
-  const reader = new FileReader();
-  reader.onload = (e)=>{
-    try{
-      const data = JSON.parse(e.target.result);
-      if(!data.compras || !Array.isArray(data.compras)){ toast('Arquivo inválido — exporte pelo app de Controle de Compras.'); return; }
-      pendingComprasImport = parseComprasImport(data);
-      renderComprasImportReview();
-    }catch(err){
-      console.error(err);
-      toast('Não consegui ler este arquivo.');
-    }
-  };
-  reader.readAsText(file);
+// Itens do catálogo de compras que ainda não foram ligados a nenhum insumo.
+function itensCompraSemVinculo(){
+  return catalogoCompras.filter(item=>!state.insumos.some(i=>i.vinculoCompraId===item.id));
 }
 
-// Aggregate purchases by item name and compute a weighted average unit price
-// (total paid ÷ total quantity) — so a single cheap or expensive purchase
-// doesn't distort the ingredient's cost on its own.
-function parseComprasImport(data){
-  const agg = {};
-  data.compras.forEach(c=>{
-    const norm = normalizeNome(c.itemNome);
-    if(!agg[norm]) agg[norm] = {nome:c.itemNome, unidade:c.unidade, quantidade:0, valorPago:0, compras:0};
-    agg[norm].quantidade += c.quantidade||0;
-    agg[norm].valorPago += c.valorPago||0;
-    agg[norm].compras += 1;
-  });
-  const itens = Object.keys(agg).map(norm=>{
-    const a = agg[norm];
-    const unidMap = UNIDADE_COMPRAS_MAP[a.unidade] || {unidQuantoVem:'UNIDADE', medida:'Unidade', paraQuantoVem:q=>q};
-    const quantoVemConvertido = unidMap.paraQuantoVem(a.quantidade);
-    const fator = fatorConversao(unidMap.unidQuantoVem, unidMap.medida);
-    const custoMedidaNovo = quantoVemConvertido>0 ? (a.valorPago/quantoVemConvertido)/fator : 0;
-    const insumoMatch = state.insumos.find(i=>normalizeNome(i.nome)===norm && i.tipo==='Comprado');
-    return {
-      norm, nome:a.nome, unidadeOriginal:a.unidade, quantidade:a.quantidade, quantoVemConvertido, valorPago:a.valorPago,
-      numCompras:a.compras, unidMap, fator, custoMedidaNovo,
-      insumoId: insumoMatch ? insumoMatch.id : null
-    };
-  }).sort((a,b)=>b.valorPago-a.valorPago);
-  return {periodo: data.exportadoEm, itens};
+function abrirRevisaoVinculoCompras(){
+  renderRevisaoVinculoCompras();
 }
 
-function renderComprasImportReview(){
-  if(!pendingComprasImport){ closeModal(); return; }
-  const itens = pendingComprasImport.itens;
+function renderRevisaoVinculoCompras(){
+  const pendentes = itensCompraSemVinculo();
+  if(pendentes.length===0){
+    openModal(`
+      <div class="modal-head"><h3>Vincular Compras</h3><button class="modal-close" id="mClose">&times;</button></div>
+      <div class="modal-body">
+        <div class="field-help">Todos os itens do Controle de Compras já estão ligados a um insumo. ✅</div>
+      </div>
+      <div class="modal-foot"><button class="btn btn-primary" id="mFechar">Fechar</button></div>
+    `);
+    document.getElementById('mClose').addEventListener('click', closeModal);
+    document.getElementById('mFechar').addEventListener('click', closeModal);
+    return;
+  }
   openModal(`
-    <div class="modal-head"><h3>Importar compras</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-head"><h3>Vincular Compras</h3><button class="modal-close" id="mClose">&times;</button></div>
     <div class="modal-body">
       <div class="field-help" style="margin-bottom:12px;">
-        ${itens.length} itens comprados no arquivo. Para cada um, o custo por medida é recalculado como a <b>média ponderada</b> das compras importadas (total pago ÷ total comprado) — não a última compra isolada. Só o preço de compra do insumo é ajustado; a quantidade de referência ("quanto vem") que você já tinha cadastrado não muda. Vincule os itens não reconhecidos automaticamente.
+        ${pendentes.length} item(ns) do Controle de Compras ainda não tem um insumo correspondente aqui no Painel. Ligue cada um a um insumo já existente, ou crie um novo — depois de confirmar, o histórico de compras desse item é importado pro Painel e o custo do insumo já sai atualizado.
       </div>
-      <div id="comprasRows"></div>
+      <div id="vinculoRows">${pendentes.map(item=>{
+        const ultima = ultimaCompraExternaDoItem(item.id);
+        return `
+        <div class="cost-line" data-catalogo-id="${item.id}" style="grid-template-columns:1.3fr 1.3fr auto; align-items:center;">
+          <div>
+            <div style="font-weight:600;">${esc(item.nome)} <span class="muted" style="font-weight:400;">(${esc(item.unidade)})</span></div>
+            ${ultima?`<div class="muted" style="font-size:11.5px;">última compra: ${fmtNum(ultima.quantidade)} ${esc(ultima.unidade)} por ${fmtR$(ultima.valorPago)}</div>`:`<div class="muted" style="font-size:11.5px;">sem compras registradas ainda</div>`}
+          </div>
+          <select class="vinculo-select">
+            <option value="">Selecione um insumo...</option>
+            ${state.insumos.filter(i=>i.tipo==='Comprado').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(i=>`<option value="${i.id}">${esc(i.nome)}</option>`).join('')}
+          </select>
+          <button class="btn btn-ghost btn-sm vinculo-criar-novo" title="Criar um insumo novo com este nome">+ Novo</button>
+        </div>
+      `;}).join('')}</div>
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost" id="mCancel">Cancelar</button>
-      <button class="btn btn-primary" id="mConfirm">Aplicar aos insumos</button>
+      <button class="btn btn-primary" id="mSave">Confirmar e importar</button>
     </div>
   `);
-  const wrap = document.getElementById('comprasRows');
-  wrap.innerHTML = itens.map((it,idx)=>{
-    const insumoAtual = it.insumoId ? getInsumo(it.insumoId) : null;
-    return `
-    <div class="map-row" data-idx="${idx}" style="grid-template-columns:1.3fr 1fr 90px auto; ${it.ignorado?'opacity:.5;':''}">
-      <div>
-        <div style="font-weight:600;">${esc(it.nome)}</div>
-        <div class="muted" style="font-size:11px;">${fmtNum(it.quantidade)} ${esc(it.unidadeOriginal)} · ${it.numCompras} compra(s) · total ${fmtR$(it.valorPago)}</div>
-      </div>
-      <select class="ci-select">
-        <option value="__ignorar__" ${it.ignorado?'selected':''}>Ignorar este item</option>
-        <option value="" ${!it.ignorado && !it.insumoId?'selected':''}>Criar novo insumo</option>
-        ${state.insumos.filter(i=>i.tipo==='Comprado').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(i=>`<option value="${i.id}" ${!it.ignorado && i.id===it.insumoId?'selected':''}>${esc(i.nome)}</option>`).join('')}
-      </select>
-      <div style="text-align:right; font-size:12.5px;">
-        ${it.ignorado ? '<span class="muted">será ignorado</span>' : insumoAtual ? `${fmtR$4(insumoAtual.custoMedida)} →<br><b>${fmtR$4(it.custoMedidaNovo)}</b>/${esc(it.unidMap.medida)}` : `<b>${fmtR$4(it.custoMedidaNovo)}</b>/${esc(it.unidMap.medida)}`}
-      </div>
-      <span></span>
-    </div>`;
-  }).join('');
-  wrap.querySelectorAll('.ci-select').forEach(sel=>{
-    sel.addEventListener('change', e=>{
-      const row = e.target.closest('.map-row');
-      const idx = +row.dataset.idx;
-      const it = pendingComprasImport.itens[idx];
-      if(e.target.value==='__ignorar__'){
-        it.ignorado = true;
-        it.insumoId = null;
-      }else{
-        it.ignorado = false;
-        it.insumoId = e.target.value || null;
-      }
-      // Update just this row in place — avoids rebuilding the whole list
-      // (and losing scroll position) on every single selection.
-      const insumoAtual = it.insumoId ? getInsumo(it.insumoId) : null;
-      row.style.opacity = it.ignorado ? '.5' : '';
-      row.querySelector('div[style*="text-align:right"]').innerHTML = it.ignorado
-        ? '<span class="muted">será ignorado</span>'
-        : (insumoAtual ? `${fmtR$4(insumoAtual.custoMedida)} →<br><b>${fmtR$4(it.custoMedidaNovo)}</b>/${esc(it.unidMap.medida)}` : `<b>${fmtR$4(it.custoMedidaNovo)}</b>/${esc(it.unidMap.medida)}`);
-    });
-  });
-  document.getElementById('mClose').addEventListener('click', ()=>{ pendingComprasImport=null; closeModal(); });
-  document.getElementById('mCancel').addEventListener('click', ()=>{ pendingComprasImport=null; closeModal(); });
-  document.getElementById('mConfirm').addEventListener('click', confirmarImportacaoCompras);
-}
-
-function confirmarImportacaoCompras(){
-  if(!pendingComprasImport) return;
-  let atualizados=0, criados=0, ignorados=0;
-  pendingComprasImport.itens.forEach(it=>{
-    if(it.ignorado){ ignorados++; return; }
-    if(it.insumoId){
-      const ins = getInsumo(it.insumoId);
-      if(!ins) return;
-      // Keep "quanto vem" (the reference purchase size, e.g. "1 QUILO") exactly
-      // as the person already set it — only the price for that same reference
-      // quantity is updated, so the record still reads naturally (no odd
-      // fractional quantities appearing from a specific delivery's size).
-      const fatorIns = fatorConversao(ins.unidQuantoVem, ins.medida);
-      ins.precoCompra = Math.round(it.custoMedidaNovo*(ins.quantoVem||1)*fatorIns*100)/100;
-      ins.custoMedida = it.custoMedidaNovo;
-      delete ins.naoCadastrado;
-      touchMeta(ins);
-      atualizados++;
-    }else{
-      // New insumo: no prior reference size to preserve, so use a clean "1"
-      // (e.g. "1 QUILO") as the reference and price it accordingly.
-      const fator = fatorConversao(it.unidMap.unidQuantoVem, it.unidMap.medida);
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mCancel').addEventListener('click', closeModal);
+  document.querySelectorAll('.vinculo-criar-novo').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const row = btn.closest('[data-catalogo-id]');
+      const catalogoId = row.dataset.catalogoId;
+      const item = catalogoCompras.find(c=>c.id===catalogoId);
+      const unidMap = UNIDADE_COMPRAS_MAP[item.unidade] || {unidQuantoVem:'UNIDADE', medida:'Unidade'};
       const novo = {
-        id: uid('ins'), nome: it.nome, tipo:'Comprado',
-        precoCompra: Math.round(it.custoMedidaNovo*fator*100)/100, quantoVem: 1,
-        unidQuantoVem: it.unidMap.unidQuantoVem, medida: it.unidMap.medida,
-        custoMedida: it.custoMedidaNovo, recipeId:null
+        id: uid('ins'), nome: item.nome, tipo:'Comprado', categoria:'Ingrediente',
+        precoCompra:0, quantoVem:1, unidQuantoVem: unidMap.unidQuantoVem, medida: unidMap.medida,
+        custoMedida:0, recipeId:null, vinculoCompraId: catalogoId,
       };
       touchMeta(novo);
       state.insumos.push(novo);
-      criados++;
-    }
+      importarHistoricoDeCompras();
+      scheduleSave();
+      renderRevisaoVinculoCompras();
+      toast(`Insumo "${item.nome}" criado e vinculado`);
+    });
   });
-  pendingComprasImport = null;
-  scheduleSave();
-  closeModal();
-  renderAll();
-  toast(`${atualizados} insumo(s) atualizado(s), ${criados} novo(s) criado(s)${ignorados?`, ${ignorados} ignorado(s)`:''}`);
+  document.getElementById('mSave').addEventListener('click', ()=>{
+    let vinculados = 0;
+    document.querySelectorAll('#vinculoRows [data-catalogo-id]').forEach(row=>{
+      const select = row.querySelector('.vinculo-select');
+      if(!select.value) return;
+      const ins = getInsumo(select.value);
+      if(ins){ ins.vinculoCompraId = row.dataset.catalogoId; vinculados++; }
+    });
+    if(vinculados===0){ toast('Selecione ao menos um insumo, ou crie um novo'); return; }
+    const n = importarHistoricoDeCompras();
+    scheduleSave();
+    closeModal();
+    recalcBases();
+    renderAll();
+    toast(`${vinculados} item(ns) vinculado(s), ${n} compra(s) importada(s)`);
+  });
 }
 
 // ===================== COLABORADORES TAB =====================
@@ -4022,6 +4246,7 @@ function renderAll(){
   snapshotPrecosSugeridos();
   renderResumo();
   renderPendencias();
+  renderCompras();
   renderInsumos();
   renderBases();
   renderProdutos();
