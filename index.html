@@ -621,18 +621,35 @@ function ultimaCompraDoInsumo(insumoId){
 // Atualiza o custo do insumo com base na compra mais recente registrada pra
 // ele — chamado toda vez que uma compra nativa é criada/editada/apagada, ou
 // depois de importar histórico do Controle de Compras.
+// Atualiza o custo do insumo com base na compra mais recente registrada pra
+// ele — chamado toda vez que uma compra nativa é criada/editada/apagada, ou
+// depois de importar histórico do Controle de Compras.
+//
+// Importante: "Quanto vem" e "Preço de compra" do insumo NÃO viram os valores
+// brutos da última compra (ex: "20" e "R$100,00", se você comprou 20kg por
+// R$100) — isso deixaria a tela confusa. Em vez disso, normalizamos pra uma
+// referência limpa de "1 unidade de compra" (ex: "1 QUILO" por "R$5,00"),
+// calculada a partir do preço por unidade daquela compra. A compra real
+// (quantidade e valor exatos) fica guardada à parte, só pra referência.
 function atualizarCustoPelaUltimaCompra(insumoId){
   const ins = getInsumo(insumoId);
-  if(!ins) return;
+  if(!ins || ins.pausarAtualizacaoAutomatica) return;
   const ultima = ultimaCompraDoInsumo(insumoId);
   if(!ultima || !ultima.quantidade) return;
   const unidCompra = ultima.unidQuantoVem || ins.unidQuantoVem;
   const fator = fatorConversao(unidCompra, ins.medida);
-  ins.precoCompra = ultima.valorPago;
-  ins.quantoVem = ultima.quantidade;
+  const precoPorUnidadeCompra = ultima.valorPago / ultima.quantidade;
+  ins.precoCompra = Math.round(precoPorUnidadeCompra*100)/100; // preço de 1 unidade de compra (ex: 1kg)
+  ins.quantoVem = 1;
   ins.unidQuantoVem = unidCompra;
-  ins.custoMedida = fator ? (ultima.valorPago/ultima.quantidade)/fator : ultima.valorPago/ultima.quantidade;
+  ins.custoMedida = fator ? precoPorUnidadeCompra/fator : precoPorUnidadeCompra;
   ins.ultimaCompraData = ultima.data;
+  ins.ultimaCompraQuantidade = ultima.quantidade; // a compra de verdade, só pra mostrar como referência
+  ins.ultimaCompraValor = ultima.valorPago;
+}
+
+function insumoTemCompras(insumoId){
+  return state.compras.some(c=>c.insumoId===insumoId);
 }
 
 // ---- Importação (uma vez) do histórico do Controle de Compras ----
@@ -1626,7 +1643,7 @@ function renderInsumoTable(){
         ${list.map(i=>`
           <tr data-id="${i.id}" class="insumo-row">
             <td>${esc(i.nome)}${i.naoCadastrado?'<div class="warn-flag">⚠ preencher custo</div>':''}</td>
-            <td><span class="tag ${i.tipo==='Preparado'?'tag-preparado':'tag-comprado'}">${i.tipo==='Preparado'?'Ficha técnica':'Comprado'}</span>${(i.categoria==='Embalagem')?' <span class="tag" style="background:var(--violet-soft); color:var(--violet);">Embalagem</span>':''}${i.vinculoCompraId?` <span class="tag" style="background:var(--green-soft); color:var(--green);" title="Custo atualizado automaticamente pela última compra registrada${i.ultimaCompraData?' em '+esc(i.ultimaCompraData.split('-').reverse().join('/')):''}">🔗 via Compras</span>`:''}</td>
+            <td><span class="tag ${i.tipo==='Preparado'?'tag-preparado':'tag-comprado'}">${i.tipo==='Preparado'?'Ficha técnica':'Comprado'}</span>${(i.categoria==='Embalagem')?' <span class="tag" style="background:var(--violet-soft); color:var(--violet);">Embalagem</span>':''}${insumoTemCompras(i.id)?` <span class="tag" style="background:var(--green-soft); color:var(--green);" title="Preço normalizado a partir da última compra: ${fmtNum(i.ultimaCompraQuantidade)} ${esc(i.unidQuantoVem||'')} por ${fmtR$(i.ultimaCompraValor)}${i.ultimaCompraData?' em '+esc(i.ultimaCompraData.split('-').reverse().join('/')):''}">🔗 via Compras</span>`:''}</td>
             <td class="num">${i.tipo==='Preparado'?'<span class="muted">—</span>':fmtR$(i.precoCompra)}</td>
             <td class="num">${i.tipo==='Preparado'?'<span class="muted">—</span>':fmtNum(i.quantoVem)+' '+esc(i.unidQuantoVem||'')}</td>
             <td>${esc(i.medida)}</td>
@@ -1674,12 +1691,12 @@ function openInsumoForm(id){
           <div class="field-help">Só afeta em qual lista este insumo aparece na hora de montar um produto — o cálculo de custo é o mesmo.</div>
         </div>
       </div>
-      ${ins&&ins.vinculoCompraId?`
+      ${ins&&insumoTemCompras(ins.id)&&!ins.pausarAtualizacaoAutomatica?`
       <div class="field-row">
         <div class="field" style="grid-column:1/-1;">
           <div class="field-help" style="padding:9px 11px; border-radius:8px; background:var(--green-soft); color:var(--ink); display:flex; align-items:center; justify-content:space-between; gap:10px;">
-            <span>🔗 Custo atualizado automaticamente pela última compra registrada no Controle de Compras${ins.ultimaCompraData?' em '+esc(ins.ultimaCompraData.split('-').reverse().join('/')):''}. Editar o preço abaixo à mão será substituído na próxima atualização de compras.</span>
-            <button type="button" class="btn btn-ghost btn-sm" id="btnDesvincularCompra" style="flex-shrink:0; white-space:nowrap;">Desvincular</button>
+            <span>🔗 Preço normalizado a partir da última compra: ${fmtNum(ins.ultimaCompraQuantidade)} ${esc(ins.unidQuantoVem||'')} por ${fmtR$(ins.ultimaCompraValor)}${ins.ultimaCompraData?' em '+esc(ins.ultimaCompraData.split('-').reverse().join('/')):''}. Editar o preço abaixo à mão será substituído na próxima compra registrada.</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDesvincularCompra" style="flex-shrink:0; white-space:nowrap;">Parar de atualizar sozinho</button>
           </div>
         </div>
       </div>
@@ -1746,13 +1763,13 @@ function openInsumoForm(id){
   if(isEdit) document.getElementById('mDelete').addEventListener('click', ()=>{ closeModal(); deleteInsumo(id); });
   const btnDesvincular = document.getElementById('btnDesvincularCompra');
   if(btnDesvincular) btnDesvincular.addEventListener('click', async ()=>{
-    const ok = await confirmDialog('Desvincular este insumo do Controle de Compras? O custo dele passa a ser só o que você editar aqui manualmente, sem atualizar sozinho.', 'Desvincular');
+    const ok = await confirmDialog('Parar de atualizar o custo deste insumo automaticamente pelas compras? O preço passa a ser só o que você editar aqui manualmente — novas compras registradas continuam no histórico, mas não mudam mais o custo sozinhas.', 'Parar de atualizar sozinho');
     if(!ok) return;
-    ins.vinculoCompraId = null;
+    ins.pausarAtualizacaoAutomatica = true;
     scheduleSave();
     closeModal();
     renderAll();
-    toast('Insumo desvinculado');
+    toast('Atualização automática desligada pra este insumo');
   });
   document.getElementById('mSave').addEventListener('click', ()=>{
     const nome = document.getElementById('f_nome').value.trim();
