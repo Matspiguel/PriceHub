@@ -10,6 +10,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-check-compat.js"></script>
 <style>
 :root{
   --bg:#F7F7F9;
@@ -547,26 +548,27 @@ const ICON = {
 // separate document so the two apps never step on each other's data.
 //
 // ⚠️ IMPORTANTE — isto aqui o código sozinho não resolve, precisa ser feito
-// no console do Firebase (Firestore Database > Regras). Este login é só uma
-// barreira dentro do app; ele NÃO impede alguém de acessar o Firestore
-// diretamente pela API se as regras estiverem abertas. Confirme que as
-// regras do projeto "pastelaria-compras" estão assim (e não em "modo teste",
-// que libera tudo para qualquer pessoa):
+// no console do Firebase. O app usa um login "caseiro" (verificado só em
+// JavaScript), não o Firebase Authentication de verdade — então toda
+// requisição chega ao Firestore como anônima, mesmo depois de alguém logar
+// certinho no app. Por isso NÃO dá pra travar as regras com
+// `allow read, write: if false` (isso bloquearia o próprio app também).
+//
+// A solução usada aqui é o Firebase App Check (ativado logo abaixo): ele
+// anexa um token que só o seu app real (rodando nos seus domínios) consegue
+// gerar. Depois de configurar o App Check no console (veja o passo a passo
+// que te enviei), as regras do Firestore devem ficar assim — permite
+// qualquer requisição que tenha um token de App Check válido, e bloqueia
+// tudo que não tiver (bots, scripts, chamadas diretas à API):
 //
 //   rules_version = '2';
 //   service cloud.firestore {
 //     match /databases/{database}/documents {
 //       match /app_data/pricing_state {
-//         allow read, write: if false; // trava total via cliente anônimo
+//         allow read, write: if request.app != null;
 //       }
 //     }
 //   }
-//
-// Isso obriga qualquer leitura/escrita a passar por uma função de servidor
-// autenticada (ideal a médio prazo) — como hoje o app não usa Firebase Auth,
-// a alternativa mais simples e imediata é usar o App Check do Firebase para
-// garantir que só este arquivo específico (servido do seu domínio) consiga
-// gravar no documento.
 const firebaseConfig = {
   apiKey: "AIzaSyDXnqgm6_iQDLY6OdHN_akcJYuFgyTN96M",
   authDomain: "pastelaria-compras.firebaseapp.com",
@@ -578,6 +580,16 @@ const firebaseConfig = {
 let db = null;
 try{
   firebase.initializeApp(firebaseConfig);
+  // Troque pela sua chave de site do reCAPTCHA v3 (veja o passo a passo que
+  // te enviei pra criar uma). Enquanto estiver com o valor de exemplo abaixo,
+  // o App Check não funciona de verdade — o app continua rodando normal,
+  // só sem essa proteção extra ainda.
+  const RECAPTCHA_V3_SITE_KEY = "6LdHcqgtAAAAADAVDury6Cuu-IxKpEzwmkSy8muk";
+  try{
+    if(RECAPTCHA_V3_SITE_KEY && !RECAPTCHA_V3_SITE_KEY.startsWith('COLE_AQUI')){
+      firebase.appCheck().activate(RECAPTCHA_V3_SITE_KEY, true);
+    }
+  }catch(e){ console.error('Erro ao ativar o App Check', e); }
   db = firebase.firestore();
 }catch(e){ console.error('Erro ao iniciar Firebase', e); }
 
