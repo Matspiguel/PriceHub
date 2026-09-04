@@ -1182,6 +1182,36 @@ function wireFiltroSelect(id, onChange){
   if(el) el.addEventListener('change', e=>onChange(e.target.value));
 }
 
+// ===================== COMPONENTE: TABELA (partes repetidas) =====================
+// As 4 tabelas de listagem (Insumos, Fichas Técnicas, Produtos, Colaboradores)
+// têm colunas diferentes — não dá pra ser 1 componente só — mas duas partes
+// se repetiam igualzinhas em todas: o aviso de "nada encontrado" e a coluna
+// de botões de ação (editar/excluir, às vezes um botão a mais) no fim de cada
+// linha, com a mesma lógica de clique (para o clique no botão sem também
+// disparar o clique na linha inteira). Daqui pra frente, mudar o visual ou o
+// comportamento desses botões é uma mudança só, não uma em cada tabela.
+function emptyStateHtml(titulo, descricao){
+  return `<div class="empty-state"><div class="big">${esc(titulo)}</div>${esc(descricao)}</div>`;
+}
+// botoes: array de {classe, icone, titulo, tipo:'ghost'|'danger'}
+function acoesBotoesHtml(rowId, botoes){
+  return botoes.map(b=>`<button class="btn ${b.tipo==='danger'?'btn-danger-ghost':'btn-ghost'} btn-icon ${b.classe}" data-id="${rowId}" title="${esc(b.titulo)}">${b.icone}</button>`).join('');
+}
+function acoesLinhaHtml(rowId, botoes){
+  return `<td style="text-align:right; white-space:nowrap;">${acoesBotoesHtml(rowId, botoes)}</td>`;
+}
+// mapaAcoes: { '.classe-css': (id)=>{...} } — substitui o
+// querySelectorAll(...).forEach(...addEventListener('click', e=>{e.stopPropagation(); ...}))
+// que cada tabela repetia pra cada botão de ação.
+function wireAcoesLinha(wrap, mapaAcoes){
+  Object.entries(mapaAcoes).forEach(([seletor, onClick])=>{
+    wrap.querySelectorAll(seletor).forEach(b=>b.addEventListener('click', e=>{
+      e.stopPropagation();
+      onClick(b.dataset.id);
+    }));
+  });
+}
+
 // ===================== TABS =====================
 function setupTabs(){
   document.querySelectorAll('.tab-btn').forEach(btn=>{
@@ -1303,7 +1333,7 @@ function renderInsumoTable(){
   list.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
 
   if(list.length===0){
-    wrap.innerHTML = `<div class="empty-state"><div class="big">Nenhum insumo encontrado</div>Tente outro termo de busca ou cadastre um novo insumo.</div>`;
+    wrap.innerHTML = emptyStateHtml('Nenhum insumo encontrado', 'Tente outro termo de busca ou cadastre um novo insumo.');
     return;
   }
 
@@ -1322,16 +1352,20 @@ function renderInsumoTable(){
             <td>${esc(i.medida)}</td>
             <td class="num">${fmtR$4(i.custoMedida)}</td>
             <td style="text-align:right; white-space:nowrap;">
-              ${i.tipo==='Comprado'?`<button class="btn btn-ghost btn-icon edit-insumo" data-id="${i.id}" title="Editar">✎</button>
-              <button class="btn btn-danger-ghost btn-icon del-insumo" data-id="${i.id}" title="Excluir">🗑</button>`:`<span class="muted" style="font-size:11.5px;">via Ficha Técnica</span>`}
+              ${i.tipo==='Comprado'?acoesBotoesHtml(i.id, [
+                {classe:'edit-insumo', icone:'✎', titulo:'Editar'},
+                {classe:'del-insumo', icone:'🗑', titulo:'Excluir', tipo:'danger'},
+              ]):`<span class="muted" style="font-size:11.5px;">via Ficha Técnica</span>`}
             </td>
           </tr>
         `).join('')}
       </tbody>
     </table>
   `;
-  wrap.querySelectorAll('.edit-insumo').forEach(b=>b.addEventListener('click', e=>{e.stopPropagation(); openInsumoForm(b.dataset.id);}));
-  wrap.querySelectorAll('.del-insumo').forEach(b=>b.addEventListener('click', e=>{e.stopPropagation(); deleteInsumo(b.dataset.id);}));
+  wireAcoesLinha(wrap, {
+    '.edit-insumo': id=>openInsumoForm(id),
+    '.del-insumo': id=>deleteInsumo(id),
+  });
   wrap.querySelectorAll('.insumo-row').forEach(r=>r.addEventListener('click', ()=>{
     const ins = getInsumo(r.dataset.id);
     if(ins && ins.tipo==='Comprado') openInsumoForm(r.dataset.id);
@@ -1505,7 +1539,7 @@ function renderBaseTable(){
   }
   list.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
   if(list.length===0){
-    wrap.innerHTML = `<div class="empty-state"><div class="big">Nenhuma ficha técnica encontrada</div>Cadastre recheios, molhos ou massas usados em vários produtos.</div>`;
+    wrap.innerHTML = emptyStateHtml('Nenhuma ficha técnica encontrada', 'Cadastre recheios, molhos ou massas usados em vários produtos.');
     return;
   }
   wrap.innerHTML = `
@@ -1528,17 +1562,19 @@ function renderBaseTable(){
             <td class="num">${fmtR$(c.custoTotal)}</td>
             <td class="num">${fmtR$(c.custoPorUnidade)}</td>
             <td class="num">${perdaHtml}</td>
-            <td style="text-align:right; white-space:nowrap;">
-              <button class="btn btn-ghost btn-icon edit-base" data-id="${b.id}" title="Editar">✎</button>
-              <button class="btn btn-danger-ghost btn-icon del-base" data-id="${b.id}" title="Excluir">🗑</button>
-            </td>
+            ${acoesLinhaHtml(b.id, [
+              {classe:'edit-base', icone:'✎', titulo:'Editar'},
+              {classe:'del-base', icone:'🗑', titulo:'Excluir', tipo:'danger'},
+            ])}
           </tr>`;
         }).join('')}
       </tbody>
     </table>
   `;
-  wrap.querySelectorAll('.edit-base').forEach(b=>b.addEventListener('click', e=>{e.stopPropagation(); openBaseForm(b.dataset.id);}));
-  wrap.querySelectorAll('.del-base').forEach(b=>b.addEventListener('click', e=>{e.stopPropagation(); deleteBase(b.dataset.id);}));
+  wireAcoesLinha(wrap, {
+    '.edit-base': id=>openBaseForm(id),
+    '.del-base': id=>deleteBase(id),
+  });
   wrap.querySelectorAll('.base-row').forEach(r=>r.addEventListener('click', ()=>openBaseForm(r.dataset.id)));
 }
 
@@ -1856,7 +1892,7 @@ function renderProdutoTable(){
   }
   list.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
   if(list.length===0){
-    wrap.innerHTML = `<div class="empty-state"><div class="big">Nenhum produto encontrado</div>Cadastre pastéis, combos, bebidas ou outros itens do cardápio.</div>`;
+    wrap.innerHTML = emptyStateHtml('Nenhum produto encontrado', 'Cadastre pastéis, combos, bebidas ou outros itens do cardápio.');
     return;
   }
   const canalPrincipal = getCanalPrincipal();
@@ -1877,19 +1913,21 @@ function renderProdutoTable(){
             <td class="num">${fmtR$(rp.precoPraticado)}</td>
             <td class="num" ${lucroClass}>${fmtR$(rp.lucroPraticadoRS)}<div class="muted" style="font-size:11px; font-weight:600;">${fmtPct(rp.lucroPraticadoPct)}</div></td>
             ${outrosCanais.length?`<td style="font-size:12px;">${outrosCanais.map(c=>`<div title="${esc(explicarPrecoSugerido(r[c.id], c, p.pricing.lucroPct, p.pricing.incluirCustoFixo))}">${esc(c.nome)}: ${fmtR$(r[c.id].precoSugerido)}</div>`).join('')}</td>`:''}
-            <td style="text-align:right; white-space:nowrap;">
-              <button class="btn btn-ghost btn-icon view-ticket" data-id="${p.id}" title="Ver comanda">🧾</button>
-              <button class="btn btn-ghost btn-icon edit-prod" data-id="${p.id}" title="Editar">✎</button>
-              <button class="btn btn-danger-ghost btn-icon del-prod" data-id="${p.id}" title="Excluir">🗑</button>
-            </td>
+            ${acoesLinhaHtml(p.id, [
+              {classe:'view-ticket', icone:'🧾', titulo:'Ver comanda'},
+              {classe:'edit-prod', icone:'✎', titulo:'Editar'},
+              {classe:'del-prod', icone:'🗑', titulo:'Excluir', tipo:'danger'},
+            ])}
           </tr>`;
         }).join('')}
       </tbody>
     </table>
   `;
-  wrap.querySelectorAll('.edit-prod').forEach(b=>b.addEventListener('click', e=>{e.stopPropagation(); openProdutoForm(b.dataset.id);}));
-  wrap.querySelectorAll('.del-prod').forEach(b=>b.addEventListener('click', e=>{e.stopPropagation(); deleteProduto(b.dataset.id);}));
-  wrap.querySelectorAll('.view-ticket').forEach(b=>b.addEventListener('click', e=>{e.stopPropagation(); showTicket(b.dataset.id);}));
+  wireAcoesLinha(wrap, {
+    '.edit-prod': id=>openProdutoForm(id),
+    '.del-prod': id=>deleteProduto(id),
+    '.view-ticket': id=>showTicket(id),
+  });
   wrap.querySelectorAll('.prod-row').forEach(r=>r.addEventListener('click', ()=>showTicket(r.dataset.id)));
 }
 
@@ -3515,7 +3553,7 @@ function renderColaboradores(){
       <button class="btn btn-ghost btn-sm" id="btnToggleDesligados">${colabMostrarDesligados?'Ocultar':'Mostrar'} desligados (${desligados.length})</button>
     </div>
     <div class="table-wrap"><table>
-      <thead><tr><th>Nome</th><th>Cargo</th><th>Tempo de empresa</th><th>Vínculo</th><th>PIX</th><th>Custo mensal</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Nome</th><th>Cargo</th><th>Admissão</th><th>Tempo de empresa</th><th>Vínculo</th><th>PIX</th><th>Custo mensal</th><th>Status</th><th></th></tr></thead>
       <tbody id="colabTbody"></tbody>
     </table></div>
   `;
@@ -3538,26 +3576,32 @@ function renderColabTable(){
     return a.nome.localeCompare(b.nome,'pt-BR');
   });
   if(list.length===0){
-    tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state"><div class="big">${state.colaboradores.length===0?'Nenhum colaborador cadastrado':'Nenhum resultado'}</div>${state.colaboradores.length===0?'Cadastre sua equipe para calcular o custo de pessoal automaticamente.':(colabMostrarDesligados?'Tente outro termo de busca.':'Tente outro termo de busca, ou clique em "Mostrar desligados" acima.')}</div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9">${emptyStateHtml(
+      state.colaboradores.length===0?'Nenhum colaborador cadastrado':'Nenhum resultado',
+      state.colaboradores.length===0?'Cadastre sua equipe para calcular o custo de pessoal automaticamente.':(colabMostrarDesligados?'Tente outro termo de busca.':'Tente outro termo de busca, ou clique em "Mostrar desligados" acima.')
+    )}</td></tr>`;
     return;
   }
   tbody.innerHTML = list.map(c=>`
     <tr data-id="${c.id}" class="colab-row" style="${c.status==='Desligado'?'opacity:.55;':''}">
       <td>${esc(c.nome)}</td>
       <td>${esc(c.cargo||'—')}</td>
+      <td>${c.dataAdmissao ? new Date(c.dataAdmissao+'T00:00:00').toLocaleDateString('pt-BR') : '<span class="muted">—</span>'}</td>
       <td>${tempoDeEmpresa(c.dataAdmissao, c.status==='Desligado'?c.dataDesligamento:null)}</td>
       <td><span class="tag ${c.clt?'tag-preparado':'tag-comprado'}">${c.clt?'CLT':'Informal'}</span></td>
       <td>${c.pix ? `<button class="btn btn-ghost btn-sm copy-pix" data-pix="${esc(c.pix)}" title="Copiar chave PIX">📋 ${esc(c.pix.length>16?c.pix.slice(0,16)+'…':c.pix)}</button>` : '<span class="muted">—</span>'}</td>
       <td class="num">${fmtR$(custoColaborador(c))}</td>
       <td><span class="tag ${c.status==='Desligado'?'tag-outro':'tag-preparado'}">${c.status}</span></td>
-      <td style="text-align:right; white-space:nowrap;">
-        <button class="btn btn-ghost btn-icon edit-colab" data-id="${c.id}" title="Editar">✎</button>
-        <button class="btn btn-danger-ghost btn-icon del-colab" data-id="${c.id}" title="Excluir">🗑</button>
-      </td>
+      ${acoesLinhaHtml(c.id, [
+        {classe:'edit-colab', icone:'✎', titulo:'Editar'},
+        {classe:'del-colab', icone:'🗑', titulo:'Excluir', tipo:'danger'},
+      ])}
     </tr>
   `).join('');
-  tbody.querySelectorAll('.edit-colab').forEach(b=>b.addEventListener('click', e=>{e.stopPropagation(); openColabForm(b.dataset.id);}));
-  tbody.querySelectorAll('.del-colab').forEach(b=>b.addEventListener('click', e=>{e.stopPropagation(); deleteColab(b.dataset.id);}));
+  wireAcoesLinha(tbody, {
+    '.edit-colab': id=>openColabForm(id),
+    '.del-colab': id=>deleteColab(id),
+  });
   tbody.querySelectorAll('.colab-row').forEach(r=>r.addEventListener('click', ()=>openColabForm(r.dataset.id)));
   tbody.querySelectorAll('.copy-pix').forEach(b=>b.addEventListener('click', e=>{
     e.stopPropagation();
