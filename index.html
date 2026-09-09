@@ -779,14 +779,28 @@ function migrateState(s){
   // Repair pass: recompute custoMedida for purchased insumos with the correct
   // unit conversion (e.g. bought by Quilo, used by Grama ÷1000). Older data
   // saved before this fix could have the wrong value stored.
+  // Categorias de insumo: livres (Proteínas, Legumes, Laticínios...), assim
+  // como categorias de produto. Começam com uma lista sugerida, mas o
+  // usuário pode editar em "⚙ Categorias" na aba Insumos. Separado disso,
+  // `usoEmbalagem` (não a categoria) é o que decide se o insumo aparece na
+  // lista de ingredientes ou na de embalagens ao montar um produto.
+  if(!s.categoriasInsumo){
+    s.categoriasInsumo = ['Proteínas','Laticínios','Legumes e Verduras','Grãos e Farinhas','Temperos e Molhos','Bebidas','Embalagens','Outros'];
+  }
   (s.insumos||[]).forEach(ins=>{
     if(ins.tipo==='Comprado' && ins.quantoVem>0){
       const fator = fatorConversao(ins.unidQuantoVem, ins.medida);
       ins.custoMedida = (ins.precoCompra/ins.quantoVem)/fator;
     }
-    if(!ins.categoria) ins.categoria = 'Ingrediente';
+    if(ins.usoEmbalagem===undefined){
+      // Vem do modelo antigo (categoria só podia ser 'Ingrediente'/'Embalagem').
+      ins.usoEmbalagem = ins.categoria==='Embalagem';
+      ins.categoria = ins.usoEmbalagem ? 'Embalagens' : 'Outros';
+    }
+    if(!ins.categoria || !s.categoriasInsumo.includes(ins.categoria)) ins.categoria = 'Outros';
     if(ins.vinculoCompraId===undefined) ins.vinculoCompraId = null;
   });
+  if(!s.categoriasInsumo.includes('Outros')) s.categoriasInsumo.push('Outros');
   // Categorias de produto: começam com as 4 originais, mas o usuário pode
   // renomear, remover ou criar outras (Pastel, Beiju, Cachorro Quente...).
   if(!s.categoriasProduto){
@@ -1577,7 +1591,8 @@ function deleteCompra(id){
 // ===================== INSUMOS TAB =====================
 let insumosFilter = '';
 let insumosTipoFilter = 'todos';
-let insumosCategoriaFilter = 'todos'; // 'todos' | 'Ingrediente' | 'Embalagem'
+let insumosCategoriaFilter = 'todos'; // 'todos' | uma das state.categoriasInsumo
+let insumosSoEmbalagem = false;
 
 function renderInsumos(){
   const el = document.getElementById('panel-insumos');
@@ -1588,31 +1603,36 @@ function renderInsumos(){
         <p>Ingredientes comprados e itens preparados (fichas técnicas) que entram nas receitas.</p>
       </div>
       <div style="display:flex; gap:8px;">
+        <button class="btn btn-ghost" id="btnGerenciarCategoriasInsumo2">⚙ Categorias</button>
         <button class="btn btn-ghost" id="btnImportarHistorico" title="Traz pro Painel as compras já registradas no Controle de Compras, uma vez">⬇ Importar histórico de Compras</button>
         <button class="btn btn-primary" id="btnAddInsumo">+ Novo insumo</button>
       </div>
     </div>
-    <div class="field-row" style="grid-template-columns:2fr 1fr 1fr; margin-bottom:14px;">
+    <div class="field-row" style="grid-template-columns:2fr 1fr 1fr auto; align-items:end; margin-bottom:14px;">
       <div class="field">
         <label>Descrição</label>
         <input id="insumoSearch" placeholder="Buscar por descrição..." value="${esc(insumosFilter)}">
       </div>
       ${filtroSelectHtml('insumoCatSelect', 'Grupo', insumosCategoriaFilter, [
         {value:'todos', label:'Todos'},
-        {value:'Ingrediente', label:'Ingrediente'},
-        {value:'Embalagem', label:'Embalagem'},
+        ...state.categoriasInsumo.map(c=>({value:c, label:c})),
       ])}
       ${filtroSelectHtml('insumoTipoSelect', 'Tipo', insumosTipoFilter, [
         {value:'todos', label:'Todos'},
         {value:'Comprado', label:'Comprado'},
         {value:'Preparado', label:'Ficha técnica'},
       ])}
+      <div class="field" style="justify-content:flex-end;">
+        <label style="white-space:nowrap;"><input type="checkbox" id="insumoSoEmbalagem" ${insumosSoEmbalagem?'checked':''} style="width:auto; margin-right:5px;">📦 Só embalagens</label>
+      </div>
     </div>
     <div class="table-wrap"><div id="insumoTableWrap"></div></div>
   `;
   document.getElementById('btnAddInsumo').addEventListener('click', ()=>openInsumoForm());
+  document.getElementById('btnGerenciarCategoriasInsumo2').addEventListener('click', openCategoriasInsumoForm);
   document.getElementById('btnImportarHistorico').addEventListener('click', importarHistoricoControleCompras);
   document.getElementById('insumoSearch').addEventListener('input', e=>{ insumosFilter=e.target.value; renderInsumoTable(); });
+  document.getElementById('insumoSoEmbalagem').addEventListener('change', e=>{ insumosSoEmbalagem=e.target.checked; renderInsumoTable(); });
   wireFiltroSelect('insumoTipoSelect', v=>{ insumosTipoFilter=v; renderInsumoTable(); });
   wireFiltroSelect('insumoCatSelect', v=>{ insumosCategoriaFilter=v; renderInsumoTable(); });
   renderInsumoTable();
@@ -1622,7 +1642,8 @@ function renderInsumoTable(){
   const wrap = document.getElementById('insumoTableWrap');
   let list = state.insumos.slice();
   if(insumosTipoFilter!=='todos') list = list.filter(i=>i.tipo===insumosTipoFilter);
-  if(insumosCategoriaFilter!=='todos') list = list.filter(i=>(i.categoria||'Ingrediente')===insumosCategoriaFilter);
+  if(insumosCategoriaFilter!=='todos') list = list.filter(i=>i.categoria===insumosCategoriaFilter);
+  if(insumosSoEmbalagem) list = list.filter(i=>i.usoEmbalagem);
   if(insumosFilter.trim()){
     const q = insumosFilter.trim().toUpperCase();
     list = list.filter(i=>i.nome.toUpperCase().includes(q));
@@ -1637,13 +1658,14 @@ function renderInsumoTable(){
   wrap.innerHTML = `
     <table>
       <thead><tr>
-        <th>Nome</th><th>Tipo</th><th>Preço compra</th><th>Vem em</th><th>Medida</th><th>Custo / medida</th><th></th>
+        <th>Nome</th><th>Categoria</th><th>Tipo</th><th>Preço compra</th><th>Vem em</th><th>Medida</th><th>Custo / medida</th><th></th>
       </tr></thead>
       <tbody>
         ${list.map(i=>`
           <tr data-id="${i.id}" class="insumo-row">
             <td>${esc(i.nome)}${i.naoCadastrado?'<div class="warn-flag">⚠ preencher custo</div>':''}</td>
-            <td><span class="tag ${i.tipo==='Preparado'?'tag-preparado':'tag-comprado'}">${i.tipo==='Preparado'?'Ficha técnica':'Comprado'}</span>${(i.categoria==='Embalagem')?' <span class="tag" style="background:var(--violet-soft); color:var(--violet);">Embalagem</span>':''}${insumoTemCompras(i.id)?` <span class="tag" style="background:var(--green-soft); color:var(--green);" title="Preço normalizado a partir da última compra: ${fmtNum(i.ultimaCompraQuantidade)} ${esc(i.unidQuantoVem||'')} por ${fmtR$(i.ultimaCompraValor)}${i.ultimaCompraData?' em '+esc(i.ultimaCompraData.split('-').reverse().join('/')):''}">🔗 via Compras</span>`:''}</td>
+            <td><span class="tag" style="background:var(--surface-2); color:var(--ink-soft);">${esc(i.categoria||'Outros')}</span>${i.usoEmbalagem?' <span class="tag" style="background:var(--violet-soft); color:var(--violet);">📦 Embalagem</span>':''}</td>
+            <td><span class="tag ${i.tipo==='Preparado'?'tag-preparado':'tag-comprado'}">${i.tipo==='Preparado'?'Ficha técnica':'Comprado'}</span>${insumoTemCompras(i.id)?` <span class="tag" style="background:var(--green-soft); color:var(--green);" title="Preço normalizado a partir da última compra: ${fmtNum(i.ultimaCompraQuantidade)} ${esc(i.unidQuantoVem||'')} por ${fmtR$(i.ultimaCompraValor)}${i.ultimaCompraData?' em '+esc(i.ultimaCompraData.split('-').reverse().join('/')):''}">🔗 via Compras</span>`:''}</td>
             <td class="num">${i.tipo==='Preparado'?'<span class="muted">—</span>':fmtR$(i.precoCompra)}</td>
             <td class="num">${i.tipo==='Preparado'?'<span class="muted">—</span>':fmtNum(i.quantoVem)+' '+esc(i.unidQuantoVem||'')}</td>
             <td>${esc(i.medida)}</td>
@@ -1682,13 +1704,20 @@ function openInsumoForm(id){
         </div>
       </div>
       <div class="field-row">
-        <div class="field" style="grid-column:1/-1;">
+        <div class="field">
           <label>Categoria</label>
           <select id="f_categoria">
-            <option value="Ingrediente" ${(!ins||ins.categoria!=='Embalagem')?'selected':''}>Ingrediente (entra nas fichas técnicas)</option>
-            <option value="Embalagem" ${ins&&ins.categoria==='Embalagem'?'selected':''}>Embalagem (saco, caixa, guardanapo...)</option>
+            ${state.categoriasInsumo.map(c=>`<option value="${esc(c)}" ${ins&&ins.categoria===c?'selected':''}>${esc(c)}</option>`).join('')}
           </select>
-          <div class="field-help">Só afeta em qual lista este insumo aparece na hora de montar um produto — o cálculo de custo é o mesmo.</div>
+        </div>
+        <div class="field" style="justify-content:flex-end;">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnGerenciarCategoriasInsumo" style="align-self:flex-start; margin-top:22px;">⚙ Categorias</button>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
+          <label><input type="checkbox" id="f_usoEmbalagem" ${ins&&ins.usoEmbalagem?'checked':''} style="width:auto; margin-right:6px;">📦 Este insumo é uma embalagem</label>
+          <div class="field-help">Decide em qual lista ele aparece ao montar um produto: marcado, só aparece na lista de Embalagens; desmarcado, aparece na lista de ingredientes das fichas técnicas. Não afeta o cálculo de custo.</div>
         </div>
       </div>
       ${ins&&insumoTemCompras(ins.id)&&!ins.pausarAtualizacaoAutomatica?`
@@ -1771,10 +1800,12 @@ function openInsumoForm(id){
     renderAll();
     toast('Atualização automática desligada pra este insumo');
   });
+  document.getElementById('btnGerenciarCategoriasInsumo').addEventListener('click', openCategoriasInsumoForm);
   document.getElementById('mSave').addEventListener('click', ()=>{
     const nome = document.getElementById('f_nome').value.trim();
     if(!nome){ toast('Informe o nome do insumo'); return; }
     const categoria = document.getElementById('f_categoria').value;
+    const usoEmbalagem = document.getElementById('f_usoEmbalagem').checked;
     const preco = parseFloat(document.getElementById('f_preco').value)||0;
     const quanto = parseFloat(document.getElementById('f_quanto').value)||1;
     const unidcompra = document.getElementById('f_unidcompra').value;
@@ -1782,11 +1813,11 @@ function openInsumoForm(id){
     const fator = fatorConversao(unidcompra, medida);
     const custoMedida = quanto>0 ? (preco/quanto)/fator : 0;
     if(isEdit){
-      ins.nome=nome; ins.categoria=categoria; ins.precoCompra=preco; ins.quantoVem=quanto; ins.unidQuantoVem=unidcompra;
+      ins.nome=nome; ins.categoria=categoria; ins.usoEmbalagem=usoEmbalagem; ins.precoCompra=preco; ins.quantoVem=quanto; ins.unidQuantoVem=unidcompra;
       ins.medida=medida; ins.custoMedida=custoMedida; delete ins.naoCadastrado;
       touchMeta(ins);
     }else{
-      const novo = {id:uid('ins'), nome, categoria, tipo:'Comprado', precoCompra:preco, quantoVem:quanto,
+      const novo = {id:uid('ins'), nome, categoria, usoEmbalagem, tipo:'Comprado', precoCompra:preco, quantoVem:quanto,
         unidQuantoVem:unidcompra, medida, custoMedida, recipeId:null};
       touchMeta(novo);
       state.insumos.push(novo);
@@ -1795,6 +1826,78 @@ function openInsumoForm(id){
     closeModal();
     renderAll();
     toast('Insumo salvo');
+  });
+}
+
+function openCategoriasInsumoForm(){
+  let categorias = state.categoriasInsumo.slice();
+  function bodyHtml(){
+    return categorias.map((c,idx)=>`
+      <div class="cost-line" data-idx="${idx}" style="grid-template-columns:1fr auto;">
+        <input class="cat-nome-input" value="${esc(c)}">
+        <button class="remove-item-btn del-cat" title="Remover">✕</button>
+      </div>
+    `).join('') || `<div class="muted" style="font-size:12.5px; padding:6px 0;">Nenhuma categoria ainda.</div>`;
+  }
+  openModal(`
+    <div class="modal-head"><h3>Categorias de insumo</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-body">
+      <div class="field-help" style="margin-bottom:12px;">Organize os insumos do jeito que fizer sentido pra você (ex: Proteínas, Legumes, Laticínios, Grãos e Farinhas...). Isso é só pra filtrar e analisar — não afeta o cálculo de custo nem qual lista o insumo aparece ao montar um produto (isso é controlado pelo "📦 é embalagem" no cadastro do insumo).</div>
+      <div id="catLinesInsumo">${bodyHtml()}</div>
+      <button class="btn btn-ghost btn-sm" id="addCatInsumo" style="margin-top:8px;">+ Nova categoria</button>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="mCancel">Cancelar</button>
+      <button class="btn btn-primary" id="mSave">Salvar</button>
+    </div>
+  `);
+  function rerenderLines(){
+    document.getElementById('catLinesInsumo').innerHTML = bodyHtml();
+    wireLines();
+  }
+  function wireLines(){
+    document.querySelectorAll('#catLinesInsumo .cat-nome-input').forEach(inp=>{
+      inp.addEventListener('input', e=>{
+        const idx = +e.target.closest('.cost-line').dataset.idx;
+        categorias[idx] = e.target.value;
+      });
+    });
+    document.querySelectorAll('#catLinesInsumo .del-cat').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const idx = +btn.closest('.cost-line').dataset.idx;
+        categorias.splice(idx,1);
+        rerenderLines();
+      });
+    });
+  }
+  wireLines();
+  document.getElementById('addCatInsumo').addEventListener('click', ()=>{
+    categorias.push('');
+    rerenderLines();
+  });
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mCancel').addEventListener('click', closeModal);
+  document.getElementById('mSave').addEventListener('click', async ()=>{
+    let novasCategorias = categorias.map(c=>c.trim()).filter(c=>c);
+    if(!novasCategorias.includes('Outros')) novasCategorias.push('Outros');
+    if(novasCategorias.length===0){ toast('Cadastre ao menos uma categoria'); return; }
+    // Insumos usando uma categoria removida caem em "Outros", pra nenhum
+    // insumo ficar com uma categoria que não existe mais na lista.
+    const removidas = state.categoriasInsumo.filter(c=>!novasCategorias.includes(c));
+    if(removidas.length>0){
+      const afetados = state.insumos.filter(i=>removidas.includes(i.categoria)).length;
+      if(afetados>0){
+        const ok = await confirmDialog(`${afetados} insumo(s) usam uma categoria que você removeu (${removidas.join(', ')}). Eles serão movidos para "Outros". Continuar?`, 'Remover categoria');
+        if(!ok) return;
+        state.insumos.forEach(i=>{ if(removidas.includes(i.categoria)) i.categoria = 'Outros'; });
+      }
+    }
+    state.categoriasInsumo = novasCategorias;
+    if(insumosCategoriaFilter!=='todos' && !novasCategorias.includes(insumosCategoriaFilter)) insumosCategoriaFilter = 'todos';
+    scheduleSave();
+    closeModal();
+    renderAll();
+    toast('Categorias atualizadas');
   });
 }
 
@@ -1895,22 +1998,22 @@ function renderBaseTable(){
   wrap.querySelectorAll('.base-row').forEach(r=>r.addEventListener('click', ()=>openBaseForm(r.dataset.id)));
 }
 
-// `categoria` filtra quais insumos aparecem — 'Ingrediente' para fichas
-// técnicas e a lista de ingredientes do produto, 'Embalagem' para a lista de
-// embalagens. Insumos antigos sem categoria definida contam como Ingrediente
-// (ver migrateState).
-function insumoOptions(selectedId, categoria){
-  categoria = categoria || 'Ingrediente';
-  return state.insumos.filter(i=>(i.categoria||'Ingrediente')===categoria).slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))
+// `usoEmbalagem` filtra quais insumos aparecem — false (padrão) para fichas
+// técnicas e a lista de ingredientes do produto, true para a lista de
+// embalagens. Isso é independente da "categoria" (livre, tipo Proteínas,
+// Legumes...) — a categoria é só organização/análise; usoEmbalagem é o que
+// realmente decide em qual lista o insumo aparece na hora de montar um produto.
+function insumoOptions(selectedId, usoEmbalagem){
+  return state.insumos.filter(i=>!!i.usoEmbalagem===!!usoEmbalagem).slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))
     .map(i=>`<option value="${i.id}" ${i.id===selectedId?'selected':''}>${esc(i.nome)} (${fmtR$4(i.custoMedida)}/${esc(i.medida)})</option>`).join('');
 }
 
 // Options for a produto's item rows: insumos AND other produtos (so a Combo
 // can be built from Lanches/Bebidas already cadastrados). `excludeId` keeps a
-// product from referencing itself. Só mostra insumos-Ingrediente aqui —
+// product from referencing itself. Só mostra insumos que NÃO são embalagem —
 // embalagem tem sua própria lista, mais abaixo no formulário do produto.
 function itemOptions(selectedTipo, selectedRefId, excludeId){
-  const insumosHtml = state.insumos.filter(i=>(i.categoria||'Ingrediente')==='Ingrediente').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))
+  const insumosHtml = state.insumos.filter(i=>!i.usoEmbalagem).slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))
     .map(i=>`<option value="insumo:${i.id}" ${selectedTipo!=='produto'&&i.id===selectedRefId?'selected':''}>${esc(i.nome)} (${fmtR$4(i.custoMedida)}/${esc(i.medida)})</option>`).join('');
   const produtosHtml = state.produtos.slice().filter(p=>p.id!==excludeId).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))
     .map(p=>{ const c = custoProduto(p); return `<option value="produto:${p.id}" ${selectedTipo==='produto'&&p.id===selectedRefId?'selected':''}>${esc(p.nome)} · ${esc(p.tipo)} (${fmtR$(c.custoPorUnidade)}/un)</option>`; }).join('');
@@ -2420,7 +2523,7 @@ function openProdutoForm(id){
     }
     wrap.innerHTML = embalagens.map((it,idx)=>`
       <div class="item-row" data-idx="${idx}">
-        <select class="emb-ref">${'<option value="">Selecione...</option>'+insumoOptions(it.refId, 'Embalagem')}</select>
+        <select class="emb-ref">${'<option value="">Selecione...</option>'+insumoOptions(it.refId, true)}</select>
         <input class="emb-qtde" type="number" step="0.01" placeholder="Qtde" value="${it.qtde||''}">
         <span class="num emb-custo muted" style="font-size:12px;"></span>
         <button class="remove-item-btn" title="Remover">✕</button>
@@ -3754,7 +3857,7 @@ function renderRevisaoVinculoCompras(){
       const item = catalogoCompras.find(c=>c.id===catalogoId);
       const unidMap = UNIDADE_COMPRAS_MAP[item.unidade] || {unidQuantoVem:'UNIDADE', medida:'Unidade'};
       const novo = {
-        id: uid('ins'), nome: item.nome, tipo:'Comprado', categoria:'Ingrediente',
+        id: uid('ins'), nome: item.nome, tipo:'Comprado', categoria:'Outros', usoEmbalagem:false,
         precoCompra:0, quantoVem:1, unidQuantoVem: unidMap.unidQuantoVem, medida: unidMap.medida,
         custoMedida:0, recipeId:null, vinculoCompraId: catalogoId,
       };
