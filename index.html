@@ -800,7 +800,17 @@ function migrateState(s){
   if(!s.conciliacoes) s.conciliacoes = []; // {id, periodoInicio, periodoFim, saldoBancoInformado, criadoEm}
   if(!s.custoFixo) s.custoFixo = {};
   const cf = s.custoFixo;
-  if(!cf.mesReferenciaLabel) cf.mesReferenciaLabel = new Date().toISOString().slice(0,7); // 'YYYY-MM' do "Mês 6 (mais recente)"
+  // Cada um dos 6 meses de faturamento tem seu próprio mês/ano de calendário
+  // (não é mais um único campo "âncora" — cada slot é direto e independente).
+  if(!cf.faturamentoMesesLabels){
+    const hoje = new Date();
+    const labels = [];
+    for(let i=5;i>=0;i--){
+      const d = new Date(hoje.getFullYear(), hoje.getMonth()-i, 1);
+      labels.push(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`);
+    }
+    cf.faturamentoMesesLabels = labels;
+  }
   if(!cf.pessoal){
     cf.pessoal = cf.pessoalMedio ? [{id:uid('cl'), nome:'Salários', valor:cf.pessoalMedio}] : [];
   }
@@ -3047,7 +3057,6 @@ function renderCustoFixo(){
   const el = document.getElementById('panel-custofixo');
   const cf = state.custoFixo;
   const meses = cf.faturamentoMeses;
-  const nomesMeses = ['Mês 1 (mais antigo)','Mês 2','Mês 3','Mês 4','Mês 5','Mês 6 (mais recente)'];
   el.innerHTML = `
     <div class="section-head">
       <div>
@@ -3057,16 +3066,12 @@ function renderCustoFixo(){
     </div>
     <div class="table-wrap" style="padding:20px 22px;">
       <div class="subhead" style="margin-bottom:6px;">Faturamento dos últimos 6 meses</div>
-      <div class="field-help" style="margin-bottom:10px;">Informe o que faturou em cada mês — a média é calculada automaticamente só com os meses preenchidos.</div>
-      <div class="field-row" style="grid-template-columns:1fr; margin-bottom:10px;">
-        <div class="field">
-          <label>A que mês do calendário corresponde o "Mês 6 (mais recente)" acima?</label>
-          <input id="cf_mesReferencia" type="month" value="${cf.mesReferenciaLabel||new Date().toISOString().slice(0,7)}">
-          <div class="field-help">Isso é o que permite o DRE mostrar o mês certo (ex: "Setembro/2026") em vez de só "o último mês informado".</div>
-        </div>
-      </div>
+      <div class="field-help" style="margin-bottom:10px;">Escolha o mês/ano de cada um e informe o faturamento — a média é calculada automaticamente só com os meses preenchidos. Isso também é o que permite o DRE mostrar o mês certo (ex: "Setembro/2026").</div>
       <div class="field-row" style="grid-template-columns:repeat(3,1fr); gap:10px;">
-        ${meses.map((v,i)=>`<div class="field"><label>${nomesMeses[i]}</label><input class="cf-mes" data-idx="${i}" type="number" step="0.01" value="${v||''}" placeholder="R$"></div>`).join('')}
+        ${meses.map((v,i)=>`<div class="field">
+          <input class="cf-mes-label" data-idx="${i}" type="month" value="${cf.faturamentoMesesLabels[i]}">
+          <input class="cf-mes" data-idx="${i}" type="number" step="0.01" value="${v||''}" placeholder="R$">
+        </div>`).join('')}
       </div>
       <div class="calc-box" style="margin-top:10px;">
         <div class="calc-row total"><span>Faturamento médio (só meses preenchidos)</span><span class="num" id="fatMedioLabel">${fmtR$(mediaFaturamento(meses))}</span></div>
@@ -3421,7 +3426,7 @@ function renderCustoFixo(){
   document.getElementById('cfSave').addEventListener('click', ()=>{
     cf.faturamentoMeses = currentMeses();
     cf.faturamentoMedio = mediaFaturamento(cf.faturamentoMeses);
-    cf.mesReferenciaLabel = document.getElementById('cf_mesReferencia').value || cf.mesReferenciaLabel;
+    cf.faturamentoMesesLabels = Array.from(document.querySelectorAll('.cf-mes-label')).map((inp,i)=>inp.value||cf.faturamentoMesesLabels[i]);
     cf.diasTrabalhoMes = parseFloat(document.getElementById('cf_dias').value)||26;
     syncVariaveisFromDom();
     CUSTO_FIXO_CATEGORIAS.forEach(cat=>{
@@ -4877,21 +4882,10 @@ function formatarMesAno(label){
   return `${NOMES_MESES_PT[m-1]}/${a}`;
 }
 
-// Os 6 meses de faturamento (Custos Fixos) não tinham, até agora, um mês de
-// calendário associado — eram só "Mês 1 (mais antigo)"..."Mês 6 (mais
-// recente)". Isso calcula qual mês real (YYYY-MM) cada posição representa,
-// a partir do único campo que o usuário informa (o mês do "Mês 6").
+// Os 6 meses de faturamento (Custos Fixos) agora têm cada um seu próprio
+// mês/ano de calendário, escolhido direto na tela de Custos Fixos.
 function labelsFaturamentoMeses(){
-  const cf = state.custoFixo;
-  const ref = cf.mesReferenciaLabel || new Date().toISOString().slice(0,7);
-  const [anoBase, mesBase] = ref.split('-').map(Number);
-  const labels = [];
-  for(let i=5;i>=0;i--){
-    let m = mesBase-i, a = anoBase;
-    while(m<=0){ m+=12; a-=1; }
-    labels.push(`${a}-${String(m).padStart(2,'0')}`);
-  }
-  return labels; // 6 rótulos, do mais antigo pro mais recente — mesma ordem de cf.faturamentoMeses
+  return state.custoFixo.faturamentoMesesLabels;
 }
 
 let dreMesIndex = null; // null = usa o mês mais recente com valor preenchido
