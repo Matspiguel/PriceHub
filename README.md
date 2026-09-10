@@ -31,6 +31,21 @@ node --test pricing-engine.test.js
 ## Próximos passos de arquitetura (em andamento)
 
 - [x] Separar o motor de cálculo do resto do app
-- [ ] Componentizar os filtros/telas repetidas entre abas
+- [x] Componentizar os filtros repetidos entre abas (Insumos, Produtos, Vendas, Resumo agora usam o mesmo `filtroSelectHtml`/`wireFiltroSelect`)
+- [x] Componentizar as partes repetidas das tabelas (aviso de "nada encontrado" e coluna de ações editar/excluir, via `emptyStateHtml`/`acoesLinhaHtml`/`wireAcoesLinha`)
 - [ ] Versionamento de schema para as migrações de dados salvos
-- [ ] Autenticação real (Firebase Auth) + regras do Firestore travadas
+- [ ] Autenticação real (Firebase Auth) + regras do Firestore travadas — planejado junto com o multi-tenant
+
+## Integração financeira (novo — em construção)
+
+Objetivo maior: Custos fixos → Compras e pagamentos → Conciliação → Insumos → Precificação → Sugestão de venda → Controle de vendas → DRE.
+
+- [x] Etapa 1 — Compras nativas do Painel + importação única do histórico
+- [x] Categorias de insumo livres e configuráveis (Proteínas, Legumes...), com marcação "embalagem" por categoria
+- [x] Menu lateral reorganizado em seções (Cardápio, Vendas, Financeiro, Equipe)
+- [ ] Dashboard de Compras (aba separada, no padrão da aba Vendas → Resumo)
+- [ ] Fornecedores + Contas a Pagar (à vista / a prazo)
+- [ ] Contas a Receber (ligado aos canais de venda)
+- [ ] Conciliação
+- [ ] DRE
+
