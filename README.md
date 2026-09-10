@@ -53,8 +53,16 @@ Objetivo maior: Custos fixos → Compras e pagamentos → Conciliação → Insu
 - [x] Categorias de Contas a Pagar gerenciáveis (⚙ Categorias)
 - [x] Filtros de data/fornecedor/método na aba Compras
 - [x] Mês de referência real (calendário) selecionável no DRE
-- [ ] Automação: gerar Contas a Pagar dos custos fixos recorrentes automaticamente (hoje é manual)
+
+## Grupos "Compras" e "Financeiro" (separados)
+
+- **Compras** (grupo próprio): Resumo de Compras, Compras, Ler Nota (Foto)
+- **Financeiro**: Contas a Pagar, Contas a Receber, Conciliação, DRE, Custos Fixos & Var.
+
+- [x] **Ler Nota (Foto)** — portado do Controle de Compras: tira foto da nota fiscal, a IA (Claude) lê os itens e devolve pra revisão antes de confirmar. Chave da API Anthropic salva junto com os dados do Painel (BYOK — cada foto lida consome créditos da conta Anthropic do usuário).
+- [ ] Lista de Compras (em desenho — ainda não implementado, aguardando conversa sobre o formato)
 - [ ] Ligar Contas a Receber automaticamente às vendas importadas (hoje é lançamento manual)
+- [ ] Automação: gerar Contas a Pagar dos custos fixos recorrentes automaticamente (hoje é manual)
 - [ ] Firebase Auth de verdade (planejado junto com o multi-tenant)
 - [ ] Versionamento de schema
 

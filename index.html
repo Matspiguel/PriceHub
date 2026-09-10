@@ -514,6 +514,19 @@ tbody tr:hover{background:var(--surface-2);}
         </div>
       </div>
 
+      <div class="nav-group" data-group="compras">
+        <button class="nav-group-header" data-group-toggle="compras">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 002-1.61L23 6H6"/></svg>
+          <span>Compras</span>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="nav-group-body">
+          <button class="tab-btn" data-tab="dashcompras">Resumo de Compras</button>
+          <button class="tab-btn" data-tab="compras">Compras</button>
+          <button class="tab-btn" data-tab="lernota">Ler Nota (Foto)</button>
+        </div>
+      </div>
+
       <div class="nav-group" data-group="financeiro">
         <button class="nav-group-header" data-group-toggle="financeiro">
           <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
@@ -521,8 +534,6 @@ tbody tr:hover{background:var(--surface-2);}
           <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="nav-group-body">
-          <button class="tab-btn" data-tab="dashcompras">Resumo de Compras</button>
-          <button class="tab-btn" data-tab="compras">Compras</button>
           <button class="tab-btn" data-tab="contaspagar">Contas a Pagar</button>
           <button class="tab-btn" data-tab="contasreceber">Contas a Receber</button>
           <button class="tab-btn" data-tab="conciliacao">Conciliação</button>
@@ -559,6 +570,7 @@ tbody tr:hover{background:var(--surface-2);}
     <div id="panel-pendencias" class="panel"></div>
     <div id="panel-dashcompras" class="panel"></div>
     <div id="panel-compras" class="panel"></div>
+    <div id="panel-lernota" class="panel"></div>
     <div id="panel-contaspagar" class="panel"></div>
     <div id="panel-contasreceber" class="panel"></div>
     <div id="panel-conciliacao" class="panel"></div>
@@ -790,6 +802,7 @@ function getSeed(){
 // Bring old-shape data (v1, or raw seed) up to the current shape.
 function migrateState(s){
   if(!s.compras) s.compras = []; // histórico de compras nativo do Painel (Etapa 1 da integração financeira)
+  if(!s.configuracoes) s.configuracoes = {}; // {anthropicApiKey} — usado pelo "Ler Nota (Foto)"
   if(!s.fornecedores) s.fornecedores = []; // {id, nome, contato, formaPagamentoPadrao}
   if(!s.contasPagar) s.contasPagar = []; // {id, descricao, categoria, valor, dataEmissao, dataVencimento, dataPagamento, status, formaPagamento, fornecedorId, parcela, totalParcelas, origem, origemId}
   if(!s.categoriasContaPagar) s.categoriasContaPagar = ['Compra de insumo','Custo fixo','Imposto','Outro'];
@@ -1989,7 +2002,263 @@ function deleteCompra(id){
   });
 }
 
-// ===================== INSUMOS TAB =====================
+// ===================== LER NOTA (FOTO) — leitura de nota com IA =====================
+// Portado do Controle de Compras: manda a foto da nota pra API da Anthropic
+// (Claude), que devolve os itens em JSON. Você confere/ajusta antes de
+// confirmar — nada é salvo sem sua revisão.
+let notaImageBase64 = null;
+let notaImageMediaType = null;
+let reviewItemsNota = [];   // [{nomeLido, quantidade, unidadeLida, valorPago, insumoId}]
+let reviewDataNota = '';
+let editingApiKeyNota = false;
+
+const PROMPT_LEITURA_NOTA = `Você é um assistente que lê notas fiscais de mercado brasileiras a partir de uma foto.
+Extraia cada item comprado e devolva SOMENTE um JSON válido, sem markdown, sem comentários, sem texto antes ou depois, no formato exato:
+{"data": "AAAA-MM-DD ou null", "itens": [{"nome": "string", "quantidade": number, "unidade": "kg|g|litro|ml|unidade|pacote|caixa|fardo|botijão", "valorTotal": number}]}
+Regras:
+- "quantidade" e "valorTotal" devem ser números (use ponto decimal, nunca vírgula).
+- "valorTotal" é o valor total pago naquele item (quantidade x preço unitário), não apenas o preço unitário.
+- Se a nota mostrar peso/unidade (ex: "KG", "UN"), use isso para decidir a "unidade". Se não conseguir identificar, use "unidade".
+- Se não conseguir ler a data da nota, use null.
+- Ignore linhas que não sejam produtos (totais, descontos, forma de pagamento, etc).`;
+
+function maskApiKey(k){
+  if(!k) return '';
+  if(k.length<=10) return '•'.repeat(k.length);
+  return k.slice(0,7)+' •••• '+k.slice(-4);
+}
+
+// Tenta achar o insumo comprado correspondente ao nome lido na nota — exato
+// primeiro, depois por aproximação (um nome contém o outro).
+function matchInsumoComprado(nomeLido){
+  const n = normalizeNome(nomeLido);
+  const insumos = state.insumos.filter(i=>i.tipo==='Comprado');
+  let found = insumos.find(i=>normalizeNome(i.nome)===n);
+  if(found) return found.id;
+  found = insumos.find(i=>n.includes(normalizeNome(i.nome)) || normalizeNome(i.nome).includes(n));
+  return found ? found.id : '';
+}
+
+function handleNotaFile(e){
+  const file = e.target.files[0];
+  if(!file) return;
+  notaImageMediaType = file.type || 'image/jpeg';
+  const reader = new FileReader();
+  reader.onload = ()=>{
+    notaImageBase64 = reader.result.split(',')[1];
+    const img = document.getElementById('lnPreview');
+    if(img){ img.src = reader.result; img.style.display = 'block'; }
+  };
+  reader.readAsDataURL(file);
+}
+
+async function lerNotaComIA(){
+  const apiKey = (state.configuracoes && state.configuracoes.anthropicApiKey) || '';
+  const statusEl = document.getElementById('lnStatus');
+  if(!apiKey){ toast('Configure sua chave da API primeiro'); return; }
+  if(!notaImageBase64){ toast('Selecione uma foto da nota primeiro'); return; }
+  statusEl.textContent = 'Lendo nota fiscal com IA... isso pode levar alguns segundos.';
+  try{
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method:'POST',
+      headers:{
+        'content-type':'application/json',
+        'x-api-key':apiKey,
+        'anthropic-version':'2023-06-01',
+        'anthropic-dangerous-direct-browser-access':'true',
+      },
+      body: JSON.stringify({
+        model:'claude-sonnet-5',
+        max_tokens:2000,
+        messages:[{
+          role:'user',
+          content:[
+            {type:'image', source:{type:'base64', media_type:notaImageMediaType, data:notaImageBase64}},
+            {type:'text', text:PROMPT_LEITURA_NOTA},
+          ],
+        }],
+      }),
+    });
+    const data = await resp.json();
+    if(data.error){
+      statusEl.textContent = 'Erro da API: '+(data.error.message||'não foi possível ler a nota.');
+      return;
+    }
+    const textBlock = (data.content||[]).map(b=>b.text||'').join('\n');
+    const clean = textBlock.replace(/```json/g,'').replace(/```/g,'').trim();
+    let parsed;
+    try{ parsed = JSON.parse(clean); }
+    catch(e){
+      console.error('Resposta bruta da IA:', textBlock);
+      statusEl.textContent = 'Não consegui entender a resposta da IA. Tente uma foto mais nítida, com mais luz.';
+      return;
+    }
+    reviewDataNota = parsed.data && /^\d{4}-\d{2}-\d{2}$/.test(parsed.data) ? parsed.data : todayISO();
+    reviewItemsNota = (parsed.itens||[]).map(it=>({
+      nomeLido: it.nome || 'Item',
+      quantidade: Number(it.quantidade)||1,
+      unidadeLida: it.unidade || 'unidade',
+      valorPago: Number(it.valorTotal)||0,
+      insumoId: matchInsumoComprado(it.nome||''),
+    }));
+    statusEl.textContent = reviewItemsNota.length
+      ? `${reviewItemsNota.length} item(ns) encontrado(s). Confira e ajuste antes de salvar.`
+      : 'Não encontrei itens nessa imagem. Tente outra foto.';
+    renderLerNota();
+  }catch(err){
+    console.error(err);
+    statusEl.textContent = 'Erro de conexão ao chamar a IA. Verifique sua internet e a chave da API.';
+  }
+}
+
+function renderLerNota(){
+  const el = document.getElementById('panel-lernota');
+  const apiKey = (state.configuracoes && state.configuracoes.anthropicApiKey) || '';
+  const insumosComprados = state.insumos.filter(i=>i.tipo==='Comprado').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  const insumoOptionsNota = (selectedId)=>insumosComprados.map(i=>`<option value="${i.id}" ${i.id===selectedId?'selected':''}>${esc(i.nome)}</option>`).join('') + `<option value="__novo__">+ Cadastrar novo insumo...</option>`;
+
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Ler Nota (Foto)</h2>
+        <p>Tire uma foto da nota fiscal do mercado — a IA lê os itens pra você, e você confere antes de confirmar.</p>
+      </div>
+    </div>
+    <details style="margin-bottom:16px;">
+      <summary style="cursor:pointer; font-weight:600; font-size:13px; color:var(--ink-soft);">⚙️ Configuração da leitura por IA</summary>
+      <div style="margin-top:12px;">
+        ${apiKey && !editingApiKeyNota ? `
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span style="font-family:monospace; font-size:13px; color:var(--ink-soft);">Chave salva: ${esc(maskApiKey(apiKey))}</span>
+            <button class="btn btn-ghost btn-sm" id="btnTrocarApiKey">Trocar chave</button>
+          </div>
+        ` : `
+          <div class="field" style="max-width:360px;">
+            <label>Chave da API Anthropic (Claude)</label>
+            <input type="password" id="lnApiKey" placeholder="sk-ant-...">
+          </div>
+          <div style="margin-top:8px; display:flex; gap:8px;">
+            <button class="btn btn-ghost btn-sm" id="btnSalvarApiKey">Salvar chave</button>
+            ${apiKey?`<button class="btn btn-ghost btn-sm" id="btnCancelarApiKey">Cancelar</button>`:''}
+          </div>
+        `}
+        <div class="field-help" style="margin-top:10px;">Crie sua chave em <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com/settings/keys</a>. Ela fica salva junto com os dados do Painel — cada foto lida consome créditos da sua conta Anthropic (poucos centavos por nota). Como este app não tem servidor próprio, qualquer pessoa com acesso a este arquivo/link pode ver essa chave — use uma chave dedicada a esse uso, se possível.</div>
+      </div>
+    </details>
+    <div class="field" style="max-width:320px; margin-bottom:10px;">
+      <label>Foto da nota fiscal</label>
+      <input type="file" accept="image/*" capture="environment" id="lnFile">
+    </div>
+    <img id="lnPreview" style="display:none; max-width:280px; border-radius:8px; margin-bottom:10px; border:1px solid var(--border);">
+    <div><button class="btn btn-primary" id="btnLerNota">📷 Ler nota com IA</button></div>
+    <p id="lnStatus" class="muted" style="margin-top:10px; font-size:13px;"></p>
+
+    ${reviewItemsNota.length>0 ? `
+      <div style="margin-top:22px;">
+        <div class="subhead" style="margin-bottom:8px;">Itens encontrados — confira antes de salvar</div>
+        <div class="field" style="max-width:200px; margin-bottom:12px;">
+          <label>Data da compra (nota toda)</label>
+          <input type="date" id="lnData" value="${reviewDataNota}">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Lido na nota</th><th>Insumo</th><th>Quantidade</th><th>Valor pago</th><th></th></tr></thead>
+            <tbody>
+              ${reviewItemsNota.map((it,idx)=>`<tr data-idx="${idx}">
+                <td>${esc(it.nomeLido)}</td>
+                <td><select class="ln-insumo">${'<option value="">Selecione...</option>'+insumoOptionsNota(it.insumoId)}</select></td>
+                <td><input class="ln-qtde" type="number" step="0.01" min="0" value="${it.quantidade}" style="width:90px;"></td>
+                <td><input class="ln-valor" type="number" step="0.01" min="0" value="${it.valorPago}" style="width:100px;"></td>
+                <td><button class="remove-item-btn ln-remove" title="Remover">✕</button></td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex; gap:10px; margin-top:12px;">
+          <button class="btn btn-ghost btn-sm" id="btnLnAddRow">+ Adicionar linha</button>
+          <button class="btn btn-primary" id="btnLnConfirmar">✔ Confirmar e salvar todas</button>
+        </div>
+      </div>
+    ` : ''}
+  `;
+
+  document.getElementById('lnFile').addEventListener('change', handleNotaFile);
+  document.getElementById('btnLerNota').addEventListener('click', lerNotaComIA);
+  const btnTrocar = document.getElementById('btnTrocarApiKey');
+  if(btnTrocar) btnTrocar.addEventListener('click', ()=>{ editingApiKeyNota=true; renderLerNota(); });
+  const btnCancelar = document.getElementById('btnCancelarApiKey');
+  if(btnCancelar) btnCancelar.addEventListener('click', ()=>{ editingApiKeyNota=false; renderLerNota(); });
+  const btnSalvar = document.getElementById('btnSalvarApiKey');
+  if(btnSalvar) btnSalvar.addEventListener('click', ()=>{
+    const v = document.getElementById('lnApiKey').value.trim();
+    if(!v){ toast('Digite uma chave válida'); return; }
+    if(!state.configuracoes) state.configuracoes = {};
+    state.configuracoes.anthropicApiKey = v;
+    editingApiKeyNota = false;
+    scheduleSave();
+    renderLerNota();
+    toast('Chave salva');
+  });
+
+  if(reviewItemsNota.length>0){
+    document.getElementById('lnData').addEventListener('change', e=>{ reviewDataNota = e.target.value; });
+    document.querySelectorAll('#panel-lernota .ln-insumo').forEach(sel=>{
+      sel.addEventListener('change', e=>{
+        const idx = +e.target.closest('tr').dataset.idx;
+        if(e.target.value==='__novo__'){
+          const nome = reviewItemsNota[idx].nomeLido;
+          const novo = {id:uid('ins'), nome, tipo:'Comprado', categoria:'Outros',
+            precoCompra:0, quantoVem:1, unidQuantoVem:'UNIDADE', medida:'Unidade', custoMedida:0, recipeId:null};
+          touchMeta(novo);
+          state.insumos.push(novo);
+          reviewItemsNota[idx].insumoId = novo.id;
+          scheduleSave();
+          renderLerNota();
+          toast(`Insumo "${nome}" criado`);
+        }else{
+          reviewItemsNota[idx].insumoId = e.target.value;
+        }
+      });
+    });
+    document.querySelectorAll('#panel-lernota .ln-qtde').forEach(inp=>{
+      inp.addEventListener('input', e=>{ reviewItemsNota[+e.target.closest('tr').dataset.idx].quantidade = parseFloat(e.target.value)||0; });
+    });
+    document.querySelectorAll('#panel-lernota .ln-valor').forEach(inp=>{
+      inp.addEventListener('input', e=>{ reviewItemsNota[+e.target.closest('tr').dataset.idx].valorPago = parseFloat(e.target.value)||0; });
+    });
+    document.querySelectorAll('#panel-lernota .ln-remove').forEach(btn=>{
+      btn.addEventListener('click', ()=>{ reviewItemsNota.splice(+btn.closest('tr').dataset.idx,1); renderLerNota(); });
+    });
+    document.getElementById('btnLnAddRow').addEventListener('click', ()=>{
+      reviewItemsNota.push({nomeLido:'Novo item', quantidade:1, unidadeLida:'unidade', valorPago:0, insumoId:''});
+      renderLerNota();
+    });
+    document.getElementById('btnLnConfirmar').addEventListener('click', ()=>{
+      if(reviewItemsNota.length===0){ toast('Nada para salvar'); return; }
+      const invalido = reviewItemsNota.some(it=>!it.insumoId || !it.quantidade || !it.valorPago || it.quantidade<=0 || it.valorPago<=0);
+      if(invalido){ toast('Selecione o insumo e preencha quantidade/valor em todas as linhas'); return; }
+      const insumosAfetados = new Set();
+      reviewItemsNota.forEach(it=>{
+        const ins = getInsumo(it.insumoId);
+        state.compras.push({id:uid('compra'), insumoId:it.insumoId, data:reviewDataNota, quantidade:it.quantidade,
+          valorPago:it.valorPago, unidQuantoVem: ins?ins.unidQuantoVem:it.unidadeLida});
+        insumosAfetados.add(it.insumoId);
+      });
+      insumosAfetados.forEach(id=>atualizarCustoPelaUltimaCompra(id));
+      scheduleSave();
+      const n = reviewItemsNota.length;
+      reviewItemsNota = [];
+      notaImageBase64 = null;
+      notaImageMediaType = null;
+      recalcBases();
+      renderAll();
+      toast(`${n} compra(s) adicionada(s)`);
+      document.querySelector('.tab-btn[data-tab="compras"]').click();
+    });
+  }
+}
+
+
 let insumosFilter = '';
 let insumosTipoFilter = 'todos';
 let insumosCategoriaFilter = 'todos'; // 'todos' | nome de uma categoria em state.categoriasInsumo
@@ -5584,6 +5853,7 @@ function renderAll(){
   renderPendencias();
   renderDashboardCompras();
   renderCompras();
+  renderLerNota();
   renderContasPagar();
   renderContasReceber();
   renderConciliacao();
