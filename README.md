@@ -41,11 +41,16 @@ node --test pricing-engine.test.js
 Objetivo maior: Custos fixos → Compras e pagamentos → Conciliação → Insumos → Precificação → Sugestão de venda → Controle de vendas → DRE.
 
 - [x] Etapa 1 — Compras nativas do Painel + importação única do histórico
-- [x] Categorias de insumo livres e configuráveis (Proteínas, Legumes...), com marcação "embalagem" por categoria
-- [x] Menu lateral reorganizado em seções (Cardápio, Vendas, Financeiro, Equipe)
-- [ ] Dashboard de Compras (aba separada, no padrão da aba Vendas → Resumo)
-- [ ] Fornecedores + Contas a Pagar (à vista / a prazo)
-- [ ] Contas a Receber (ligado aos canais de venda)
-- [ ] Conciliação
-- [ ] DRE
+- [x] Categorias de insumo livres e configuráveis, com marcação "embalagem" por categoria
+- [x] Menu lateral reorganizado em grupos clicáveis (acordeão)
+- [x] Dashboard de Compras (ranking, curva ABC, custo teórico vs. real)
+- [x] Fornecedores + Contas a Pagar (à vista / a prazo, com parcelas)
+- [x] Contas a Receber (lançamento manual por canal)
+- [x] Conciliação (comparação sistema vs. banco)
+- [x] DRE (baseado no último mês informado)
+- [x] Alerta de variação de preço em compras
+- [ ] Automação: gerar Contas a Pagar dos custos fixos recorrentes automaticamente (hoje é manual)
+- [ ] Ligar Contas a Receber automaticamente às vendas importadas (hoje é lançamento manual)
+- [ ] Firebase Auth de verdade (planejado junto com o multi-tenant)
+- [ ] Versionamento de schema
 
