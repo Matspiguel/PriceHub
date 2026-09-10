@@ -1877,6 +1877,16 @@ function openCompraForm(id){
           <input id="f_qtde" type="number" step="0.01" min="0" value="${compra?compra.quantidade:''}" placeholder="0,00">
         </div>
       </div>
+      ${ins&&insumoTemCompras(ins.id)&&!ins.pausarAtualizacaoAutomatica?`
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
+          <div class="field-help" style="padding:9px 11px; border-radius:8px; background:var(--green-soft); color:var(--ink); display:flex; align-items:center; justify-content:space-between; gap:10px;">
+            <span>🔗 Preço normalizado a partir da última compra: ${fmtNum(ins.ultimaCompraQuantidade)} ${esc(ins.unidQuantoVem||'')} por ${fmtR$(ins.ultimaCompraValor)}${ins.ultimaCompraData?' em '+esc(ins.ultimaCompraData.split('-').reverse().join('/')):''}. Editar o preço abaixo à mão será substituído na próxima compra registrada.</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDesvincularCompra" style="flex-shrink:0; white-space:nowrap;">Parar de atualizar sozinho</button>
+          </div>
+        </div>
+      </div>
+      `:''}
       <div class="field-row">
         <div class="field">
           <label>Valor pago (R$)</label>
