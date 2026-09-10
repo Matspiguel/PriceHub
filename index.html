@@ -523,6 +523,7 @@ tbody tr:hover{background:var(--surface-2);}
         <div class="nav-group-body">
           <button class="tab-btn" data-tab="dashcompras">Resumo de Compras</button>
           <button class="tab-btn" data-tab="compras">Compras</button>
+          <button class="tab-btn" data-tab="listacompras">Lista de Compras</button>
           <button class="tab-btn" data-tab="lernota">Ler Nota (Foto)</button>
         </div>
       </div>
@@ -570,6 +571,7 @@ tbody tr:hover{background:var(--surface-2);}
     <div id="panel-pendencias" class="panel"></div>
     <div id="panel-dashcompras" class="panel"></div>
     <div id="panel-compras" class="panel"></div>
+    <div id="panel-listacompras" class="panel"></div>
     <div id="panel-lernota" class="panel"></div>
     <div id="panel-contaspagar" class="panel"></div>
     <div id="panel-contasreceber" class="panel"></div>
@@ -803,6 +805,7 @@ function getSeed(){
 function migrateState(s){
   if(!s.compras) s.compras = []; // histórico de compras nativo do Painel (Etapa 1 da integração financeira)
   if(!s.configuracoes) s.configuracoes = {}; // {anthropicApiKey} — usado pelo "Ler Nota (Foto)"
+  if(s.listaCompraAtual===undefined) s.listaCompraAtual = null; // {itens:[...], fornecedorId, metodoPagamento, iniciadaEm} — rascunho da "Lista de Compras"
   if(!s.fornecedores) s.fornecedores = []; // {id, nome, contato, formaPagamentoPadrao}
   if(!s.contasPagar) s.contasPagar = []; // {id, descricao, categoria, valor, dataEmissao, dataVencimento, dataPagamento, status, formaPagamento, fornecedorId, parcela, totalParcelas, origem, origemId}
   if(!s.categoriasContaPagar) s.categoriasContaPagar = ['Compra de insumo','Custo fixo','Imposto','Outro'];
@@ -2002,7 +2005,220 @@ function deleteCompra(id){
   });
 }
 
-// ===================== LER NOTA (FOTO) — leitura de nota com IA =====================
+// ===================== LISTA DE COMPRAS =====================
+// Uma lista em branco que você preenche enquanto está no mercado — o preço
+// de cada item pode ficar em branco até você saber (etiqueta, balança, ou só
+// no caixa) e ser completado depois. Só vira compra de verdade quando você
+// confirma no final, item por item.
+function iniciarListaCompras(){
+  state.listaCompraAtual = {itens:[], fornecedorId:null, metodoPagamento:'Dinheiro', iniciadaEm:new Date().toISOString()};
+  scheduleSave();
+  renderListaCompras();
+}
+
+function cancelarListaCompras(){
+  confirmDialog('Descartar essa lista? Nenhuma compra será registrada.', 'Descartar lista').then(ok=>{
+    if(!ok) return;
+    state.listaCompraAtual = null;
+    scheduleSave();
+    renderListaCompras();
+    toast('Lista descartada');
+  });
+}
+
+function renderListaCompras(){
+  const el = document.getElementById('panel-listacompras');
+  const lista = state.listaCompraAtual;
+
+  if(!lista){
+    el.innerHTML = `
+      <div class="section-head">
+        <div>
+          <h2>Lista de Compras</h2>
+          <p>Preencha os itens enquanto estiver no mercado — o total vai somando na tela, pra conferir com o caixa na saída.</p>
+        </div>
+        <button class="btn btn-primary" id="btnIniciarLista">+ Iniciar nova lista</button>
+      </div>
+      <div class="table-wrap" style="padding:24px; text-align:center;">
+        <div class="muted" style="font-size:13px;">Nenhuma lista em andamento.</div>
+      </div>
+    `;
+    document.getElementById('btnIniciarLista').addEventListener('click', iniciarListaCompras);
+    return;
+  }
+
+  const insumosComprados = state.insumos.filter(i=>i.tipo==='Comprado').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  const itensComValor = lista.itens.filter(it=>it.valorPago>0);
+  const totalSomado = itensComValor.reduce((s,it)=>s+it.valorPago,0);
+  const faltandoPreco = lista.itens.filter(it=>!(it.valorPago>0)).length;
+
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Lista de Compras</h2>
+        <p>Vá adicionando os itens conforme coloca no carrinho — preço pode ficar em branco até você saber.</p>
+      </div>
+      <button class="btn btn-ghost" id="btnCancelarLista">Descartar lista</button>
+    </div>
+
+    <div class="mini-hero" style="margin-bottom:16px;">
+      <div>
+        <div class="label">Total somado até agora</div>
+        <div class="value">${fmtR$(totalSomado)}</div>
+      </div>
+      ${faltandoPreco>0?`<div class="field-help" style="margin-top:6px; color:var(--amber-dark,#92620a);">⚠ ${faltandoPreco} item(ns) ainda sem valor preenchido — não entram nesse total ainda.</div>`:''}
+    </div>
+
+    <div class="subhead" style="margin-bottom:8px;">Adicionar item</div>
+    <div class="field-row" style="grid-template-columns:2fr 1fr 1fr auto; align-items:end; margin-bottom:16px;">
+      <div class="field">
+        <label>Insumo</label>
+        <select id="lc_insumo">
+          <option value="">Selecione...</option>
+          ${insumosComprados.map(i=>`<option value="${i.id}">${esc(i.nome)}</option>`).join('')}
+          <option value="__novo__">+ Cadastrar novo insumo...</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Quantidade</label>
+        <input id="lc_qtde" type="number" step="0.01" min="0" placeholder="0,00">
+      </div>
+      <div class="field">
+        <label>Valor (opcional)</label>
+        <input id="lc_valor" type="number" step="0.01" min="0" placeholder="Deixe em branco se não souber ainda">
+      </div>
+      <button class="btn btn-primary" id="btnAddItemLista">+ Adicionar</button>
+    </div>
+
+    ${lista.itens.length>0 ? `
+    <div class="table-wrap" style="margin-bottom:16px;">
+      <table>
+        <thead><tr><th>Insumo</th><th>Quantidade</th><th>Valor</th><th></th></tr></thead>
+        <tbody>
+          ${lista.itens.map((it,idx)=>{
+            const ins = getInsumo(it.insumoId);
+            return `<tr data-idx="${idx}" style="${!(it.valorPago>0)?'background:var(--amber-soft);':''}">
+              <td>${ins?esc(ins.nome):'<span class="muted">(insumo removido)</span>'}</td>
+              <td><input class="lc-item-qtde" type="number" step="0.01" min="0" value="${it.quantidade}" style="width:90px;"></td>
+              <td><input class="lc-item-valor" type="number" step="0.01" min="0" value="${it.valorPago||''}" placeholder="—" style="width:100px;"></td>
+              <td><button class="remove-item-btn lc-item-remove" title="Remover">✕</button></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+    ` : `<div class="table-wrap" style="padding:18px; text-align:center; margin-bottom:16px;"><div class="muted" style="font-size:13px;">Nenhum item na lista ainda.</div></div>`}
+
+    <div class="divider"></div>
+    <div class="subhead">Fechar a compra</div>
+    <div class="field-row">
+      <div class="field">
+        <label>Fornecedor (opcional)</label>
+        <select id="lc_fornecedor">
+          <option value="">Sem fornecedor</option>
+          ${state.fornecedores.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(f=>`<option value="${f.id}" ${lista.fornecedorId===f.id?'selected':''}>${esc(f.nome)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Método de pagamento</label>
+        <select id="lc_metodo">
+          ${METODOS_PAGAMENTO.map(m=>`<option value="${esc(m)}" ${lista.metodoPagamento===m?'selected':''}>${esc(m)}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field" style="grid-column:1/-1;">
+        <label>Valor conferido no caixa (opcional, só pra comparar)</label>
+        <input id="lc_conferido" type="number" step="0.01" min="0" placeholder="0,00">
+      </div>
+    </div>
+    <div id="lc_comparacao"></div>
+    <div style="text-align:right; margin-top:16px;">
+      <button class="btn btn-primary" id="btnConfirmarLista">✔ Confirmar compra</button>
+    </div>
+  `;
+
+  document.getElementById('btnCancelarLista').addEventListener('click', cancelarListaCompras);
+  document.getElementById('btnAddItemLista').addEventListener('click', ()=>{
+    const insumoSel = document.getElementById('lc_insumo');
+    let insumoId = insumoSel.value;
+    const quantidade = parseFloat(document.getElementById('lc_qtde').value)||0;
+    const valorPago = parseFloat(document.getElementById('lc_valor').value)||0;
+    if(!insumoId){ toast('Selecione um insumo'); return; }
+    if(quantidade<=0){ toast('Informe a quantidade'); return; }
+    if(insumoId==='__novo__'){
+      const nome = prompt('Nome do novo insumo:');
+      if(!nome){ return; }
+      const novo = {id:uid('ins'), nome:nome.trim(), tipo:'Comprado', categoria:'Outros',
+        precoCompra:0, quantoVem:1, unidQuantoVem:'UNIDADE', medida:'Unidade', custoMedida:0, recipeId:null};
+      touchMeta(novo);
+      state.insumos.push(novo);
+      insumoId = novo.id;
+      scheduleSave();
+    }
+    lista.itens.push({id:uid('lci'), insumoId, quantidade, valorPago});
+    scheduleSave();
+    renderListaCompras();
+  });
+  document.querySelectorAll('#panel-listacompras .lc-item-qtde').forEach(inp=>{
+    inp.addEventListener('input', e=>{
+      lista.itens[+e.target.closest('tr').dataset.idx].quantidade = parseFloat(e.target.value)||0;
+      scheduleSave();
+    });
+  });
+  document.querySelectorAll('#panel-listacompras .lc-item-valor').forEach(inp=>{
+    inp.addEventListener('input', e=>{
+      lista.itens[+e.target.closest('tr').dataset.idx].valorPago = parseFloat(e.target.value)||0;
+      scheduleSave();
+      renderListaCompras();
+    });
+  });
+  document.querySelectorAll('#panel-listacompras .lc-item-remove').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      lista.itens.splice(+btn.closest('tr').dataset.idx,1);
+      scheduleSave();
+      renderListaCompras();
+    });
+  });
+  document.getElementById('lc_fornecedor').addEventListener('change', e=>{ lista.fornecedorId = e.target.value||null; scheduleSave(); });
+  document.getElementById('lc_metodo').addEventListener('change', e=>{ lista.metodoPagamento = e.target.value; scheduleSave(); });
+  const inputConferido = document.getElementById('lc_conferido');
+  function atualizarComparacao(){
+    const conferido = parseFloat(inputConferido.value)||0;
+    const box = document.getElementById('lc_comparacao');
+    if(!conferido){ box.innerHTML=''; return; }
+    const dif = conferido - totalSomado;
+    const bate = Math.abs(dif) < 0.01;
+    box.innerHTML = `<div class="field-help" style="margin-top:8px; padding:9px 11px; border-radius:8px; background:${bate?'var(--green-soft)':'var(--amber-soft)'}; color:var(--ink);">${bate?'✅ Bate certinho com a lista.':`⚠ Diferença de ${fmtR$(dif)} entre o caixa e a soma da lista — confira os itens antes de confirmar.`}</div>`;
+  }
+  inputConferido.addEventListener('input', atualizarComparacao);
+  document.getElementById('btnConfirmarLista').addEventListener('click', ()=>{
+    if(lista.itens.length===0){ toast('Adicione ao menos um item'); return; }
+    const invalido = lista.itens.some(it=>!it.insumoId || !it.quantidade || !(it.valorPago>0));
+    if(invalido){ toast('Preencha quantidade e valor de todos os itens antes de confirmar (as linhas destacadas ainda faltam)'); return; }
+    const hoje = todayISO();
+    const insumosAfetados = new Set();
+    lista.itens.forEach(it=>{
+      const ins = getInsumo(it.insumoId);
+      const compraId = uid('compra');
+      state.compras.push({id:compraId, insumoId:it.insumoId, data:hoje, quantidade:it.quantidade, valorPago:it.valorPago,
+        unidQuantoVem: ins?ins.unidQuantoVem:'UNIDADE', fornecedorId:lista.fornecedorId, metodoPagamento:lista.metodoPagamento,
+        formaPagamento:'avista', totalParcelas:1});
+      insumosAfetados.add(it.insumoId);
+      gerarContasPagarDaCompra(compraId, it.valorPago, hoje, lista.fornecedorId, 'avista', lista.metodoPagamento, 1, hoje, ins?ins.nome:'Insumo');
+    });
+    insumosAfetados.forEach(id=>atualizarCustoPelaUltimaCompra(id));
+    const n = lista.itens.length;
+    state.listaCompraAtual = null;
+    scheduleSave();
+    recalcBases();
+    renderAll();
+    toast(`${n} compra(s) confirmada(s)`);
+    document.querySelector('.tab-btn[data-tab="compras"]').click();
+  });
+}
+
+
 // Portado do Controle de Compras: manda a foto da nota pra API da Anthropic
 // (Claude), que devolve os itens em JSON. Você confere/ajusta antes de
 // confirmar — nada é salvo sem sua revisão.
@@ -5853,6 +6069,7 @@ function renderAll(){
   renderPendencias();
   renderDashboardCompras();
   renderCompras();
+  renderListaCompras();
   renderLerNota();
   renderContasPagar();
   renderContasReceber();
