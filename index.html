@@ -217,6 +217,7 @@ tbody tr:hover{background:var(--surface-2);}
 .tag-cat-5{background:#FDE4EC; color:#B4306B;}
 .tag-cat-6{background:#E1F3EC; color:#1E7A5F;}
 .tag-comprado{background:var(--surface-2); color:var(--ink-soft);}
+.tag-danger{background:var(--red-soft); color:var(--red);}
 .tag-preparado{background:var(--green-soft); color:var(--green);}
 .warn-flag{color:var(--red); font-size:11px; font-weight:600;}
 .muted{color:var(--ink-faint);}
@@ -513,6 +514,20 @@ tbody tr:hover{background:var(--surface-2);}
         </div>
       </div>
 
+      <div class="nav-group" data-group="compras">
+        <button class="nav-group-header" data-group-toggle="compras">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 002-1.61L23 6H6"/></svg>
+          <span>Compras</span>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="nav-group-body">
+          <button class="tab-btn" data-tab="dashcompras">Resumo de Compras</button>
+          <button class="tab-btn" data-tab="compras">Compras</button>
+          <button class="tab-btn" data-tab="listacompras">Lista de Compras</button>
+          <button class="tab-btn" data-tab="lernota">Ler Nota (Foto)</button>
+        </div>
+      </div>
+
       <div class="nav-group" data-group="financeiro">
         <button class="nav-group-header" data-group-toggle="financeiro">
           <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
@@ -520,7 +535,11 @@ tbody tr:hover{background:var(--surface-2);}
           <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="nav-group-body">
-          <button class="tab-btn" data-tab="compras">Compras</button>
+          <button class="tab-btn" data-tab="resumogastos">Resumo de Gastos</button>
+          <button class="tab-btn" data-tab="contaspagar">Contas a Pagar</button>
+          <button class="tab-btn" data-tab="contasreceber">Contas a Receber</button>
+          <button class="tab-btn" data-tab="conciliacao">Conciliação</button>
+          <button class="tab-btn" data-tab="dre">DRE</button>
           <button class="tab-btn" data-tab="custofixo">Custos Fixos &amp; Var.</button>
         </div>
       </div>
@@ -551,7 +570,15 @@ tbody tr:hover{background:var(--surface-2);}
   <main id="main">
     <div id="panel-resumo" class="panel active"></div>
     <div id="panel-pendencias" class="panel"></div>
+    <div id="panel-dashcompras" class="panel"></div>
     <div id="panel-compras" class="panel"></div>
+    <div id="panel-listacompras" class="panel"></div>
+    <div id="panel-lernota" class="panel"></div>
+    <div id="panel-contaspagar" class="panel"></div>
+    <div id="panel-contasreceber" class="panel"></div>
+    <div id="panel-conciliacao" class="panel"></div>
+    <div id="panel-resumogastos" class="panel"></div>
+    <div id="panel-dre" class="panel"></div>
     <div id="panel-insumos" class="panel"></div>
     <div id="panel-bases" class="panel"></div>
     <div id="panel-produtos" class="panel"></div>
@@ -779,8 +806,29 @@ function getSeed(){
 // Bring old-shape data (v1, or raw seed) up to the current shape.
 function migrateState(s){
   if(!s.compras) s.compras = []; // histórico de compras nativo do Painel (Etapa 1 da integração financeira)
+  if(!s.configuracoes) s.configuracoes = {}; // {anthropicApiKey} — usado pelo "Ler Nota (Foto)"
+  if(s.listaCompraAtual===undefined) s.listaCompraAtual = null; // {itens:[...], fornecedorId, metodoPagamento, iniciadaEm} — rascunho da "Lista de Compras"
+  if(!s.fornecedores) s.fornecedores = []; // {id, nome, contato, formaPagamentoPadrao}
+  if(!s.contasPagar) s.contasPagar = []; // {id, descricao, categoria, valor, dataEmissao, dataVencimento, dataPagamento, status, formaPagamento, fornecedorId, parcela, totalParcelas, origem, origemId}
+  if(!s.categoriasContaPagar) s.categoriasContaPagar = ['Compra de insumo','Custo fixo','Imposto','Outro'];
+  (s.contasPagar||[]).forEach(c=>{
+    if(!c.categoria || !s.categoriasContaPagar.includes(c.categoria)) s.categoriasContaPagar.push(c.categoria||'Outro');
+  });
+  if(!s.contasReceber) s.contasReceber = []; // {id, descricao, valor, dataVenda, dataPrevista, dataRecebimento, status, canalId}
+  if(!s.conciliacoes) s.conciliacoes = []; // {id, periodoInicio, periodoFim, saldoBancoInformado, criadoEm}
   if(!s.custoFixo) s.custoFixo = {};
   const cf = s.custoFixo;
+  // Cada um dos 6 meses de faturamento tem seu próprio mês/ano de calendário
+  // (não é mais um único campo "âncora" — cada slot é direto e independente).
+  if(!cf.faturamentoMesesLabels){
+    const hoje = new Date();
+    const labels = [];
+    for(let i=5;i>=0;i--){
+      const d = new Date(hoje.getFullYear(), hoje.getMonth()-i, 1);
+      labels.push(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`);
+    }
+    cf.faturamentoMesesLabels = labels;
+  }
   if(!cf.pessoal){
     cf.pessoal = cf.pessoalMedio ? [{id:uid('cl'), nome:'Salários', valor:cf.pessoalMedio}] : [];
   }
@@ -1513,7 +1561,13 @@ async function init(){
 init();
 
 // ===================== COMPRAS TAB (nativo) =====================
+const METODOS_PAGAMENTO = ['Dinheiro','PIX','Cartão de Crédito','Cartão de Débito','Boleto','Transferência','Outro'];
+
 let comprasFilter = '';
+let comprasFiltroInicio = '';
+let comprasFiltroFim = '';
+let comprasFiltroFornecedor = 'todos';
+let comprasFiltroMetodo = 'todos';
 
 function renderCompras(){
   const el = document.getElementById('panel-compras');
@@ -1523,19 +1577,212 @@ function renderCompras(){
         <h2>Compras</h2>
         <p>Registre aqui as compras de insumos — o custo de cada insumo é atualizado sozinho pela compra mais recente registrada.</p>
       </div>
-      <button class="btn btn-primary" id="btnAddCompra">+ Registrar compra</button>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-ghost" id="btnGerenciarFornecedores">⚙ Fornecedores</button>
+        <button class="btn btn-primary" id="btnAddCompra">+ Registrar compra</button>
+      </div>
     </div>
-    <div class="field-row" style="margin-bottom:14px;">
-      <div class="field" style="grid-column:1/-1;">
+    <div class="field-row" style="grid-template-columns:2fr 1fr 1fr; margin-bottom:10px;">
+      <div class="field">
         <label>Buscar por insumo</label>
         <input id="compraSearch" placeholder="Buscar por insumo..." value="${esc(comprasFilter)}">
       </div>
+      <div class="field">
+        <label>Data — início</label>
+        <input id="compraFiltroInicio" type="date" value="${comprasFiltroInicio}">
+      </div>
+      <div class="field">
+        <label>Data — fim</label>
+        <input id="compraFiltroFim" type="date" value="${comprasFiltroFim}">
+      </div>
+    </div>
+    <div class="field-row" style="margin-bottom:14px;">
+      ${filtroSelectHtml('compraFiltroFornSelect', 'Fornecedor', comprasFiltroFornecedor, [
+        {value:'todos', label:'Todos'},
+        {value:'sem', label:'Sem fornecedor'},
+        ...state.fornecedores.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(f=>({value:f.id, label:f.nome})),
+      ])}
+      ${filtroSelectHtml('compraFiltroMetodoSelect', 'Método de pagamento', comprasFiltroMetodo, [
+        {value:'todos', label:'Todos'},
+        ...METODOS_PAGAMENTO.map(m=>({value:m, label:m})),
+      ])}
     </div>
     <div class="table-wrap"><div id="compraTableWrap"></div></div>
   `;
   document.getElementById('btnAddCompra').addEventListener('click', ()=>openCompraForm());
+  document.getElementById('btnGerenciarFornecedores').addEventListener('click', ()=>openFornecedoresManager());
   document.getElementById('compraSearch').addEventListener('input', e=>{ comprasFilter=e.target.value; renderCompraTable(); });
+  document.getElementById('compraFiltroInicio').addEventListener('change', e=>{ comprasFiltroInicio=e.target.value; renderCompraTable(); });
+  document.getElementById('compraFiltroFim').addEventListener('change', e=>{ comprasFiltroFim=e.target.value; renderCompraTable(); });
+  wireFiltroSelect('compraFiltroFornSelect', v=>{ comprasFiltroFornecedor=v; renderCompraTable(); });
+  wireFiltroSelect('compraFiltroMetodoSelect', v=>{ comprasFiltroMetodo=v; renderCompraTable(); });
   renderCompraTable();
+}
+let dashCompraInicio = '';
+let dashCompraFim = '';
+let dashCompraCategoria = 'todos';
+
+function comprasNoPeriodo(){
+  let list = state.compras.slice();
+  if(dashCompraInicio) list = list.filter(c=>c.data>=dashCompraInicio);
+  if(dashCompraFim) list = list.filter(c=>c.data<=dashCompraFim);
+  if(dashCompraCategoria!=='todos') list = list.filter(c=>{ const ins=getInsumo(c.insumoId); return ins && ins.categoria===dashCompraCategoria; });
+  return list;
+}
+
+// Curva ABC: ordena do maior gasto pro menor, calcula % acumulado, e separa
+// em A (até ~80% acumulado), B (até ~95%) e C (o resto) — o padrão clássico
+// usado em gestão de compras/estoque.
+function curvaABC(itens){ // itens: [{nome, valor}]
+  const total = itens.reduce((s,i)=>s+i.valor,0);
+  if(total<=0) return [];
+  const ordenado = itens.slice().sort((a,b)=>b.valor-a.valor);
+  let acumulado = 0;
+  return ordenado.map(i=>{
+    acumulado += i.valor;
+    const pctAcumulado = acumulado/total;
+    const classe = pctAcumulado<=0.80 ? 'A' : pctAcumulado<=0.95 ? 'B' : 'C';
+    return Object.assign({}, i, {pct: i.valor/total, pctAcumulado, classe});
+  });
+}
+
+function renderDashboardCompras(){
+  const el = document.getElementById('panel-dashcompras');
+  const hoje = todayISO();
+  if(!dashCompraInicio) dashCompraInicio = hoje.slice(0,8)+'01';
+  if(!dashCompraFim) dashCompraFim = hoje;
+  const compras = comprasNoPeriodo();
+  const totalGasto = compras.reduce((s,c)=>s+(c.valorPago||0),0);
+
+  // Ranking por insumo
+  const porInsumo = {};
+  compras.forEach(c=>{
+    const ins = getInsumo(c.insumoId);
+    const nome = ins ? ins.nome : '(insumo removido)';
+    porInsumo[nome] = (porInsumo[nome]||0) + (c.valorPago||0);
+  });
+  const rankingInsumo = Object.entries(porInsumo).map(([nome,valor])=>({nome,valor})).sort((a,b)=>b.valor-a.valor);
+
+  // Ranking por categoria
+  const porCategoria = {};
+  compras.forEach(c=>{
+    const ins = getInsumo(c.insumoId);
+    const cat = ins ? (ins.categoria||'Outros') : 'Outros';
+    porCategoria[cat] = (porCategoria[cat]||0) + (c.valorPago||0);
+  });
+  const rankingCategoria = Object.entries(porCategoria).map(([nome,valor])=>({nome,valor})).sort((a,b)=>b.valor-a.valor);
+
+  // Ranking por fornecedor
+  const porFornecedor = {};
+  compras.forEach(c=>{
+    const forn = state.fornecedores.find(f=>f.id===c.fornecedorId);
+    const nome = forn ? forn.nome : 'Sem fornecedor';
+    porFornecedor[nome] = (porFornecedor[nome]||0) + (c.valorPago||0);
+  });
+  const rankingFornecedor = Object.entries(porFornecedor).map(([nome,valor])=>({nome,valor})).sort((a,b)=>b.valor-a.valor);
+
+  const abcInsumos = curvaABC(rankingInsumo);
+  const abcFornecedores = curvaABC(rankingFornecedor);
+
+  // Custo teórico (ficha técnica × vendas importadas) vs. custo real (compras)
+  const pc = primeCostReal();
+
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Resumo de Compras</h2>
+        <p>Onde o dinheiro de insumo está indo — filtre por período e categoria pra decidir onde vale buscar alternativa.</p>
+      </div>
+    </div>
+    <div class="field-row" style="margin-bottom:14px;">
+      <div class="field">
+        <label>Período — início</label>
+        <input id="dash_inicio" type="date" value="${dashCompraInicio}">
+      </div>
+      <div class="field">
+        <label>Período — fim</label>
+        <input id="dash_fim" type="date" value="${dashCompraFim}">
+      </div>
+      ${filtroSelectHtml('dash_categoria', 'Categoria', dashCompraCategoria, [
+        {value:'todos', label:'Todas'},
+        ...state.categoriasInsumo.map(c=>({value:c.nome, label:c.nome})),
+      ])}
+    </div>
+
+    <div class="kpi-grid" style="margin-bottom:20px;">
+      <div class="kpi-card"><div class="kpi-icon c-accent">${ICON.dollar}</div><div class="label">Total gasto no período</div><div class="value" style="font-size:19px;">${fmtR$(totalGasto)}</div><div class="sub">${compras.length} compra(s)</div></div>
+      <div class="kpi-card"><div class="kpi-icon c-violet">${ICON.tag}</div><div class="label">Insumo que mais pesou</div><div class="value" style="font-size:16px;">${rankingInsumo[0]?esc(rankingInsumo[0].nome):'—'}</div><div class="sub">${rankingInsumo[0]?fmtR$(rankingInsumo[0].valor):''}</div></div>
+      <div class="kpi-card"><div class="kpi-icon c-amber">${ICON.chart}</div><div class="label">Categoria que mais pesou</div><div class="value" style="font-size:16px;">${rankingCategoria[0]?esc(rankingCategoria[0].nome):'—'}</div><div class="sub">${rankingCategoria[0]?fmtR$(rankingCategoria[0].valor):''}</div></div>
+    </div>
+
+    ${pc ? `
+    <div class="subhead" style="margin-bottom:10px;">Custo teórico vs. custo real</div>
+    <div class="field-help" style="margin-bottom:10px;">Teórico = ficha técnica de cada produto × quantidade vendida no período importado em Vendas. Real = total gasto em compras (pode não ser exatamente o mesmo período — confira as datas antes de comparar).</div>
+    <div class="kpi-grid" style="margin-bottom:20px;">
+      <div class="kpi-card"><div class="label">CMV teórico (ficha técnica × vendas)</div><div class="value" style="font-size:19px;">${fmtR$(pc.cmvTotal)}</div></div>
+      <div class="kpi-card"><div class="label">Gasto real em compras (todo histórico)</div><div class="value" style="font-size:19px;">${fmtR$(state.compras.reduce((s,c)=>s+(c.valorPago||0),0))}</div></div>
+      <div class="kpi-card"><div class="label">Diferença</div><div class="value" style="font-size:19px; ${(state.compras.reduce((s,c)=>s+(c.valorPago||0),0)-pc.cmvTotal)>0?'color:var(--red);':'color:var(--green);'}">${fmtR$(state.compras.reduce((s,c)=>s+(c.valorPago||0),0)-pc.cmvTotal)}</div><div class="sub">Positivo = comprou mais do que a ficha técnica previa (desperdício, furto, porcionamento, ou preço subiu)</div></div>
+    </div>
+    ` : `<div class="table-wrap" style="padding:18px; margin-bottom:20px; text-align:center;"><div class="muted" style="font-size:13px;">Importe vendas na aba Vendas pra comparar custo teórico vs. real.</div></div>`}
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:20px;" id="dashGrids">
+      <div>
+        <div class="subhead" style="margin-bottom:10px;">🏆 Onde gastei mais (insumo)</div>
+        <div class="table-wrap">${rankingSimplesTable(rankingInsumo.slice(0,10), totalGasto)}</div>
+      </div>
+      <div>
+        <div class="subhead" style="margin-bottom:10px;">📦 Onde gastei mais (categoria)</div>
+        <div class="table-wrap">${rankingSimplesTable(rankingCategoria, totalGasto)}</div>
+      </div>
+    </div>
+
+    <div class="subhead" style="margin-bottom:2px;">Curva ABC de insumos</div>
+    <div class="field-help" style="margin-bottom:10px;">Classe A = itens que juntos somam até 80% do gasto (vale negociar/cotar sempre). Classe B = até 95%. Classe C = o resto (baixo impacto, não vale o esforço de negociação).</div>
+    <div class="table-wrap" style="margin-bottom:20px;">${curvaABCTable(abcInsumos)}</div>
+
+    <div class="subhead" style="margin-bottom:2px;">Curva ABC de fornecedores</div>
+    <div class="field-help" style="margin-bottom:10px;">Mesma lógica, por fornecedor. Atenção: um fornecedor classe C pode ainda ser crítico se for o único que vende um insumo insubstituível — a curva olha só o valor financeiro, não o risco de ficar sem.</div>
+    <div class="table-wrap">${curvaABCTable(abcFornecedores)}</div>
+  `;
+  const grids = document.getElementById('dashGrids');
+  if(window.innerWidth < 720) grids.style.gridTemplateColumns = '1fr';
+  document.getElementById('dash_inicio').addEventListener('change', e=>{ dashCompraInicio=e.target.value; renderDashboardCompras(); });
+  document.getElementById('dash_fim').addEventListener('change', e=>{ dashCompraFim=e.target.value; renderDashboardCompras(); });
+  wireFiltroSelect('dash_categoria', v=>{ dashCompraCategoria=v; renderDashboardCompras(); });
+}
+
+function rankingSimplesTable(itens, totalGeral){
+  if(itens.length===0) return emptyStateHtml('Nada nesse período', 'Ajuste o filtro ou registre uma compra.');
+  return `
+    <table>
+      <thead><tr><th>Nome</th><th>Gasto</th><th>%</th></tr></thead>
+      <tbody>
+        ${itens.map(i=>`<tr>
+          <td>${esc(i.nome)}</td>
+          <td class="num">${fmtR$(i.valor)}</td>
+          <td class="num">${totalGeral>0?fmtPct(i.valor/totalGeral):'—'}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+function curvaABCTable(itens){
+  if(itens.length===0) return emptyStateHtml('Sem dados suficientes', 'Registre compras no período selecionado.');
+  return `
+    <table>
+      <thead><tr><th>Nome</th><th>Gasto</th><th>% do total</th><th>% acumulado</th><th>Classe</th></tr></thead>
+      <tbody>
+        ${itens.map(i=>`<tr>
+          <td>${esc(i.nome)}</td>
+          <td class="num">${fmtR$(i.valor)}</td>
+          <td class="num">${fmtPct(i.pct)}</td>
+          <td class="num">${fmtPct(i.pctAcumulado)}</td>
+          <td><span class="tag" style="background:${i.classe==='A'?'var(--red-soft)':i.classe==='B'?'var(--amber-soft)':'var(--surface-2)'}; color:${i.classe==='A'?'var(--red)':i.classe==='B'?'#92620a':'var(--ink-soft)'};">${i.classe}</span></td>
+        </tr>`).join('')}
+      </tbody>
+    </table>
+  `;
 }
 
 function renderCompraTable(){
@@ -1545,9 +1792,14 @@ function renderCompraTable(){
     const q = comprasFilter.trim().toUpperCase();
     list = list.filter(c=>{ const ins = getInsumo(c.insumoId); return ins && ins.nome.toUpperCase().includes(q); });
   }
+  if(comprasFiltroInicio) list = list.filter(c=>c.data>=comprasFiltroInicio);
+  if(comprasFiltroFim) list = list.filter(c=>c.data<=comprasFiltroFim);
+  if(comprasFiltroFornecedor==='sem') list = list.filter(c=>!c.fornecedorId);
+  else if(comprasFiltroFornecedor!=='todos') list = list.filter(c=>c.fornecedorId===comprasFiltroFornecedor);
+  if(comprasFiltroMetodo!=='todos') list = list.filter(c=>c.metodoPagamento===comprasFiltroMetodo);
   list.sort((a,b)=>(b.data||'').localeCompare(a.data||''));
   if(list.length===0){
-    wrap.innerHTML = emptyStateHtml('Nenhuma compra registrada', 'Registre a primeira compra, ou importe o histórico do Controle de Compras na aba Insumos.');
+    wrap.innerHTML = emptyStateHtml('Nenhuma compra encontrada', 'Ajuste os filtros, registre a primeira compra, ou importe o histórico do Controle de Compras na aba Insumos.');
     return;
   }
   const totalPeriodo = list.reduce((s,c)=>s+(c.valorPago||0),0);
@@ -1556,13 +1808,17 @@ function renderCompraTable(){
       ${list.length} compra(s) nesta lista · total: <b style="color:var(--ink);">${fmtR$(totalPeriodo)}</b>
     </div>
     <table>
-      <thead><tr><th>Data</th><th>Insumo</th><th>Quantidade</th><th>Valor pago</th><th></th></tr></thead>
+      <thead><tr><th>Data</th><th>Insumo</th><th>Fornecedor</th><th>Método</th><th>Quantidade</th><th>Valor pago</th><th></th></tr></thead>
       <tbody>
         ${list.map(c=>{
           const ins = getInsumo(c.insumoId);
+          const forn = state.fornecedores.find(f=>f.id===c.fornecedorId);
+          const alerta = c.variacaoPct!=null && c.variacaoPct>=0.15;
           return `<tr data-id="${c.id}">
             <td>${c.data ? c.data.split('-').reverse().join('/') : '—'}</td>
-            <td>${ins?esc(ins.nome):'<span class="muted">(insumo removido)</span>'}${c.importadoDeId?' <span class="tag" style="background:var(--surface-2); color:var(--ink-soft); font-size:10px;">importada</span>':''}</td>
+            <td>${ins?esc(ins.nome):'<span class="muted">(insumo removido)</span>'}${c.importadoDeId?' <span class="tag" style="background:var(--surface-2); color:var(--ink-soft); font-size:10px;">importada</span>':''}${alerta?` <span class="tag" style="background:var(--amber-soft); color:var(--amber-dark, #92620a);" title="Subiu ${fmtPct(c.variacaoPct)} em relação à compra anterior">⚠ +${fmtPct(c.variacaoPct)}</span>`:''}</td>
+            <td>${forn?esc(forn.nome):'<span class="muted">—</span>'}</td>
+            <td>${esc(c.metodoPagamento||'—')}</td>
             <td class="num">${fmtNum(c.quantidade)} ${esc(c.unidQuantoVem||'')}</td>
             <td class="num">${fmtR$(c.valorPago)}</td>
             ${acoesLinhaHtml(c.id, [
@@ -1578,6 +1834,21 @@ function renderCompraTable(){
     '.edit-compra': id=>openCompraForm(id),
     '.del-compra': id=>deleteCompra(id),
   });
+}
+
+// Compara o preço por unidade dessa compra com a compra anterior do mesmo
+// insumo (excluindo ela própria, se for edição) — usado pra avisar quando um
+// insumo subiu de preço acima do normal.
+function calcularVariacaoPreco(insumoId, quantidade, valorPago, excluirCompraId){
+  if(!quantidade) return null;
+  const anteriores = state.compras.filter(c=>c.insumoId===insumoId && c.id!==excluirCompraId);
+  if(anteriores.length===0) return null;
+  const ultima = anteriores.slice().sort((a,b)=>(b.data||'').localeCompare(a.data||''))[0];
+  if(!ultima || !ultima.quantidade) return null;
+  const precoAntigo = ultima.valorPago/ultima.quantidade;
+  const precoNovo = valorPago/quantidade;
+  if(precoAntigo<=0) return null;
+  return (precoNovo-precoAntigo)/precoAntigo;
 }
 
 function openCompraForm(id){
@@ -1606,11 +1877,59 @@ function openCompraForm(id){
           <input id="f_qtde" type="number" step="0.01" min="0" value="${compra?compra.quantidade:''}" placeholder="0,00">
         </div>
       </div>
+      ${ins&&insumoTemCompras(ins.id)&&!ins.pausarAtualizacaoAutomatica?`
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
+          <div class="field-help" style="padding:9px 11px; border-radius:8px; background:var(--green-soft); color:var(--ink); display:flex; align-items:center; justify-content:space-between; gap:10px;">
+            <span>🔗 Preço normalizado a partir da última compra: ${fmtNum(ins.ultimaCompraQuantidade)} ${esc(ins.unidQuantoVem||'')} por ${fmtR$(ins.ultimaCompraValor)}${ins.ultimaCompraData?' em '+esc(ins.ultimaCompraData.split('-').reverse().join('/')):''}. Editar o preço abaixo à mão será substituído na próxima compra registrada.</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDesvincularCompra" style="flex-shrink:0; white-space:nowrap;">Parar de atualizar sozinho</button>
+          </div>
+        </div>
+      </div>
+      `:''}
       <div class="field-row">
         <div class="field">
           <label>Valor pago (R$)</label>
           <input id="f_valor" type="number" step="0.01" min="0" value="${compra?compra.valorPago:''}" placeholder="0,00">
         </div>
+        <div class="field">
+          <label>Fornecedor</label>
+          <select id="f_fornecedor">
+            <option value="">Sem fornecedor</option>
+            ${state.fornecedores.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(f=>`<option value="${f.id}" ${compra&&compra.fornecedorId===f.id?'selected':''}>${esc(f.nome)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div id="alertaVariacao"></div>
+      <div class="divider"></div>
+      <div class="subhead">Pagamento</div>
+      <div class="field-row">
+        <div class="field">
+          <label>Forma de pagamento</label>
+          <select id="f_formaPagamento">
+            <option value="avista" ${!compra||compra.formaPagamento==='avista'?'selected':''}>À vista (já pago)</option>
+            <option value="aprazo" ${compra&&compra.formaPagamento==='aprazo'?'selected':''}>A prazo (gera parcela em Contas a Pagar)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Método de pagamento</label>
+          <select id="f_metodoPagamento">
+            ${METODOS_PAGAMENTO.map(m=>`<option value="${esc(m)}" ${compra&&compra.metodoPagamento===m?'selected':(!compra&&m==='PIX'?'selected':'')}>${esc(m)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div id="camposPrazo" style="display:none;">
+        <div class="field-row">
+          <div class="field">
+            <label>Número de parcelas</label>
+            <input id="f_parcelas" type="number" min="1" step="1" value="${compra&&compra.totalParcelas?compra.totalParcelas:1}">
+          </div>
+          <div class="field">
+            <label>Vencimento da 1ª parcela</label>
+            <input id="f_vencimento" type="date" value="${compra&&compra.primeiroVencimento?compra.primeiroVencimento:todayISO()}">
+          </div>
+        </div>
+        <div class="field-help">As parcelas seguintes vencem a cada 30 dias a partir dessa data.</div>
       </div>
       <div class="field-help">A quantidade é na mesma unidade de compra já cadastrada no insumo (ex: se o insumo é comprado por Quilo, informe aqui em quilos).</div>
     </div>
@@ -1620,6 +1939,28 @@ function openCompraForm(id){
       <button class="btn btn-primary" id="mSave">Salvar</button>
     </div>
   `);
+  function atualizarAlertaVariacao(){
+    const insumoId = document.getElementById('f_insumo').value;
+    const quantidade = parseFloat(document.getElementById('f_qtde').value)||0;
+    const valorPago = parseFloat(document.getElementById('f_valor').value)||0;
+    const box = document.getElementById('alertaVariacao');
+    if(!insumoId || !quantidade || !valorPago){ box.innerHTML=''; return; }
+    const variacao = calcularVariacaoPreco(insumoId, quantidade, valorPago, id);
+    if(variacao!=null && variacao>=0.15){
+      box.innerHTML = `<div class="field-help" style="padding:9px 11px; border-radius:8px; background:var(--amber-soft); color:var(--ink); margin-bottom:10px;">⚠ O preço por unidade dessa compra está ${fmtPct(variacao)} mais alto que a última compra desse insumo.</div>`;
+    }else{
+      box.innerHTML = '';
+    }
+  }
+  function atualizarCamposPrazo(){
+    document.getElementById('camposPrazo').style.display = document.getElementById('f_formaPagamento').value==='aprazo' ? 'block' : 'none';
+  }
+  atualizarCamposPrazo();
+  atualizarAlertaVariacao();
+  document.getElementById('f_insumo').addEventListener('change', atualizarAlertaVariacao);
+  document.getElementById('f_qtde').addEventListener('input', atualizarAlertaVariacao);
+  document.getElementById('f_valor').addEventListener('input', atualizarAlertaVariacao);
+  document.getElementById('f_formaPagamento').addEventListener('change', atualizarCamposPrazo);
   document.getElementById('mClose').addEventListener('click', closeModal);
   document.getElementById('mCancel').addEventListener('click', closeModal);
   if(isEdit) document.getElementById('mDelete').addEventListener('click', ()=>{ closeModal(); deleteCompra(id); });
@@ -1628,16 +1969,30 @@ function openCompraForm(id){
     const data = document.getElementById('f_data').value;
     const quantidade = parseFloat(document.getElementById('f_qtde').value)||0;
     const valorPago = parseFloat(document.getElementById('f_valor').value)||0;
+    const fornecedorId = document.getElementById('f_fornecedor').value || null;
+    const formaPagamento = document.getElementById('f_formaPagamento').value;
+    const metodoPagamento = document.getElementById('f_metodoPagamento').value;
+    const totalParcelas = Math.max(1, parseInt(document.getElementById('f_parcelas').value,10)||1);
+    const primeiroVencimento = document.getElementById('f_vencimento').value || data;
     if(!insumoId){ toast('Selecione um insumo'); return; }
     if(!data){ toast('Informe a data da compra'); return; }
     if(quantidade<=0 || valorPago<=0){ toast('Informe quantidade e valor pago'); return; }
     const ins = getInsumo(insumoId);
+    const variacaoPct = calcularVariacaoPreco(insumoId, quantidade, valorPago, id);
+    let compraId = id;
     if(isEdit){
-      compra.insumoId = insumoId; compra.data = data; compra.quantidade = quantidade; compra.valorPago = valorPago;
-      compra.unidQuantoVem = ins.unidQuantoVem;
+      compra.insumoId=insumoId; compra.data=data; compra.quantidade=quantidade; compra.valorPago=valorPago;
+      compra.unidQuantoVem=ins.unidQuantoVem; compra.fornecedorId=fornecedorId; compra.formaPagamento=formaPagamento;
+      compra.metodoPagamento=metodoPagamento;
+      compra.totalParcelas=totalParcelas; compra.primeiroVencimento=primeiroVencimento; compra.variacaoPct=variacaoPct;
+      // Contas a pagar antigas dessa compra são refeitas do zero, pra refletir a edição.
+      removerContasPagarDaOrigem('compra', compraId);
     }else{
-      state.compras.push({id: uid('compra'), insumoId, data, quantidade, valorPago, unidQuantoVem: ins.unidQuantoVem});
+      compraId = uid('compra');
+      state.compras.push({id:compraId, insumoId, data, quantidade, valorPago, unidQuantoVem: ins.unidQuantoVem,
+        fornecedorId, formaPagamento, metodoPagamento, totalParcelas, primeiroVencimento, variacaoPct});
     }
+    gerarContasPagarDaCompra(compraId, valorPago, data, fornecedorId, formaPagamento, metodoPagamento, totalParcelas, primeiroVencimento, ins.nome);
     atualizarCustoPelaUltimaCompra(insumoId);
     scheduleSave();
     closeModal();
@@ -1648,11 +2003,12 @@ function openCompraForm(id){
 }
 
 function deleteCompra(id){
-  confirmDialog('Excluir esta compra? O custo do insumo será recalculado com base na compra anterior, se houver.', 'Excluir compra').then(ok=>{
+  confirmDialog('Excluir esta compra? O custo do insumo será recalculado com base na compra anterior, se houver, e os lançamentos em Contas a Pagar dessa compra também serão removidos.', 'Excluir compra').then(ok=>{
     if(!ok) return;
     const compra = state.compras.find(c=>c.id===id);
     const insumoId = compra ? compra.insumoId : null;
     state.compras = state.compras.filter(c=>c.id!==id);
+    removerContasPagarDaOrigem('compra', id);
     if(insumoId) atualizarCustoPelaUltimaCompra(insumoId);
     scheduleSave();
     recalcBases();
@@ -1661,7 +2017,476 @@ function deleteCompra(id){
   });
 }
 
-// ===================== INSUMOS TAB =====================
+// ===================== LISTA DE COMPRAS =====================
+// Uma lista em branco que você preenche enquanto está no mercado — o preço
+// de cada item pode ficar em branco até você saber (etiqueta, balança, ou só
+// no caixa) e ser completado depois. Só vira compra de verdade quando você
+// confirma no final, item por item.
+function iniciarListaCompras(){
+  state.listaCompraAtual = {itens:[], fornecedorId:null, metodoPagamento:'Dinheiro', iniciadaEm:new Date().toISOString()};
+  scheduleSave();
+  renderListaCompras();
+}
+
+function cancelarListaCompras(){
+  confirmDialog('Descartar essa lista? Nenhuma compra será registrada.', 'Descartar lista').then(ok=>{
+    if(!ok) return;
+    state.listaCompraAtual = null;
+    scheduleSave();
+    renderListaCompras();
+    toast('Lista descartada');
+  });
+}
+
+function renderListaCompras(){
+  const el = document.getElementById('panel-listacompras');
+  const lista = state.listaCompraAtual;
+
+  if(!lista){
+    el.innerHTML = `
+      <div class="section-head">
+        <div>
+          <h2>Lista de Compras</h2>
+          <p>Preencha os itens enquanto estiver no mercado — o total vai somando na tela, pra conferir com o caixa na saída.</p>
+        </div>
+        <button class="btn btn-primary" id="btnIniciarLista">+ Iniciar nova lista</button>
+      </div>
+      <div class="table-wrap" style="padding:24px; text-align:center;">
+        <div class="muted" style="font-size:13px;">Nenhuma lista em andamento.</div>
+      </div>
+    `;
+    document.getElementById('btnIniciarLista').addEventListener('click', iniciarListaCompras);
+    return;
+  }
+
+  const insumosComprados = state.insumos.filter(i=>i.tipo==='Comprado').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  const itensComValor = lista.itens.filter(it=>it.valorPago>0);
+  const totalSomado = itensComValor.reduce((s,it)=>s+it.valorPago,0);
+  const faltandoPreco = lista.itens.filter(it=>!(it.valorPago>0)).length;
+
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Lista de Compras</h2>
+        <p>Vá adicionando os itens conforme coloca no carrinho — preço pode ficar em branco até você saber.</p>
+      </div>
+      <button class="btn btn-ghost" id="btnCancelarLista">Descartar lista</button>
+    </div>
+
+    <div class="mini-hero" style="margin-bottom:16px;">
+      <div>
+        <div class="label">Total somado até agora</div>
+        <div class="value">${fmtR$(totalSomado)}</div>
+      </div>
+      ${faltandoPreco>0?`<div class="field-help" style="margin-top:6px; color:var(--amber-dark,#92620a);">⚠ ${faltandoPreco} item(ns) ainda sem valor preenchido — não entram nesse total ainda.</div>`:''}
+    </div>
+
+    <div class="subhead" style="margin-bottom:8px;">Adicionar item</div>
+    <div class="field-row" style="grid-template-columns:2fr 1fr 1fr auto; align-items:end; margin-bottom:16px;">
+      <div class="field">
+        <label>Insumo</label>
+        <select id="lc_insumo">
+          <option value="">Selecione...</option>
+          ${insumosComprados.map(i=>`<option value="${i.id}">${esc(i.nome)}</option>`).join('')}
+          <option value="__novo__">+ Cadastrar novo insumo...</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Quantidade</label>
+        <input id="lc_qtde" type="number" step="0.01" min="0" placeholder="0,00">
+      </div>
+      <div class="field">
+        <label>Valor (opcional)</label>
+        <input id="lc_valor" type="number" step="0.01" min="0" placeholder="Deixe em branco se não souber ainda">
+      </div>
+      <button class="btn btn-primary" id="btnAddItemLista">+ Adicionar</button>
+    </div>
+
+    ${lista.itens.length>0 ? `
+    <div class="table-wrap" style="margin-bottom:16px;">
+      <table>
+        <thead><tr><th>Insumo</th><th>Quantidade</th><th>Valor</th><th></th></tr></thead>
+        <tbody>
+          ${lista.itens.map((it,idx)=>{
+            const ins = getInsumo(it.insumoId);
+            return `<tr data-idx="${idx}" style="${!(it.valorPago>0)?'background:var(--amber-soft);':''}">
+              <td>${ins?esc(ins.nome):'<span class="muted">(insumo removido)</span>'}</td>
+              <td><input class="lc-item-qtde" type="number" step="0.01" min="0" value="${it.quantidade}" style="width:90px;"></td>
+              <td><input class="lc-item-valor" type="number" step="0.01" min="0" value="${it.valorPago||''}" placeholder="—" style="width:100px;"></td>
+              <td><button class="remove-item-btn lc-item-remove" title="Remover">✕</button></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+    ` : `<div class="table-wrap" style="padding:18px; text-align:center; margin-bottom:16px;"><div class="muted" style="font-size:13px;">Nenhum item na lista ainda.</div></div>`}
+
+    <div class="divider"></div>
+    <div class="subhead">Fechar a compra</div>
+    <div class="field-row">
+      <div class="field">
+        <label>Fornecedor (opcional)</label>
+        <select id="lc_fornecedor">
+          <option value="">Sem fornecedor</option>
+          ${state.fornecedores.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(f=>`<option value="${f.id}" ${lista.fornecedorId===f.id?'selected':''}>${esc(f.nome)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Método de pagamento</label>
+        <select id="lc_metodo">
+          ${METODOS_PAGAMENTO.map(m=>`<option value="${esc(m)}" ${lista.metodoPagamento===m?'selected':''}>${esc(m)}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field" style="grid-column:1/-1;">
+        <label>Valor conferido no caixa (opcional, só pra comparar)</label>
+        <input id="lc_conferido" type="number" step="0.01" min="0" placeholder="0,00">
+      </div>
+    </div>
+    <div id="lc_comparacao"></div>
+    <div style="text-align:right; margin-top:16px;">
+      <button class="btn btn-primary" id="btnConfirmarLista">✔ Confirmar compra</button>
+    </div>
+  `;
+
+  document.getElementById('btnCancelarLista').addEventListener('click', cancelarListaCompras);
+  document.getElementById('btnAddItemLista').addEventListener('click', ()=>{
+    const insumoSel = document.getElementById('lc_insumo');
+    let insumoId = insumoSel.value;
+    const quantidade = parseFloat(document.getElementById('lc_qtde').value)||0;
+    const valorPago = parseFloat(document.getElementById('lc_valor').value)||0;
+    if(!insumoId){ toast('Selecione um insumo'); return; }
+    if(quantidade<=0){ toast('Informe a quantidade'); return; }
+    if(insumoId==='__novo__'){
+      const nome = prompt('Nome do novo insumo:');
+      if(!nome){ return; }
+      const novo = {id:uid('ins'), nome:nome.trim(), tipo:'Comprado', categoria:'Outros',
+        precoCompra:0, quantoVem:1, unidQuantoVem:'UNIDADE', medida:'Unidade', custoMedida:0, recipeId:null};
+      touchMeta(novo);
+      state.insumos.push(novo);
+      insumoId = novo.id;
+      scheduleSave();
+    }
+    lista.itens.push({id:uid('lci'), insumoId, quantidade, valorPago});
+    scheduleSave();
+    renderListaCompras();
+  });
+  document.querySelectorAll('#panel-listacompras .lc-item-qtde').forEach(inp=>{
+    inp.addEventListener('input', e=>{
+      lista.itens[+e.target.closest('tr').dataset.idx].quantidade = parseFloat(e.target.value)||0;
+      scheduleSave();
+    });
+  });
+  document.querySelectorAll('#panel-listacompras .lc-item-valor').forEach(inp=>{
+    inp.addEventListener('input', e=>{
+      lista.itens[+e.target.closest('tr').dataset.idx].valorPago = parseFloat(e.target.value)||0;
+      scheduleSave();
+      renderListaCompras();
+    });
+  });
+  document.querySelectorAll('#panel-listacompras .lc-item-remove').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      lista.itens.splice(+btn.closest('tr').dataset.idx,1);
+      scheduleSave();
+      renderListaCompras();
+    });
+  });
+  document.getElementById('lc_fornecedor').addEventListener('change', e=>{ lista.fornecedorId = e.target.value||null; scheduleSave(); });
+  document.getElementById('lc_metodo').addEventListener('change', e=>{ lista.metodoPagamento = e.target.value; scheduleSave(); });
+  const inputConferido = document.getElementById('lc_conferido');
+  function atualizarComparacao(){
+    const conferido = parseFloat(inputConferido.value)||0;
+    const box = document.getElementById('lc_comparacao');
+    if(!conferido){ box.innerHTML=''; return; }
+    const dif = conferido - totalSomado;
+    const bate = Math.abs(dif) < 0.01;
+    box.innerHTML = `<div class="field-help" style="margin-top:8px; padding:9px 11px; border-radius:8px; background:${bate?'var(--green-soft)':'var(--amber-soft)'}; color:var(--ink);">${bate?'✅ Bate certinho com a lista.':`⚠ Diferença de ${fmtR$(dif)} entre o caixa e a soma da lista — confira os itens antes de confirmar.`}</div>`;
+  }
+  inputConferido.addEventListener('input', atualizarComparacao);
+  document.getElementById('btnConfirmarLista').addEventListener('click', ()=>{
+    if(lista.itens.length===0){ toast('Adicione ao menos um item'); return; }
+    const invalido = lista.itens.some(it=>!it.insumoId || !it.quantidade || !(it.valorPago>0));
+    if(invalido){ toast('Preencha quantidade e valor de todos os itens antes de confirmar (as linhas destacadas ainda faltam)'); return; }
+    const hoje = todayISO();
+    const insumosAfetados = new Set();
+    lista.itens.forEach(it=>{
+      const ins = getInsumo(it.insumoId);
+      const compraId = uid('compra');
+      state.compras.push({id:compraId, insumoId:it.insumoId, data:hoje, quantidade:it.quantidade, valorPago:it.valorPago,
+        unidQuantoVem: ins?ins.unidQuantoVem:'UNIDADE', fornecedorId:lista.fornecedorId, metodoPagamento:lista.metodoPagamento,
+        formaPagamento:'avista', totalParcelas:1});
+      insumosAfetados.add(it.insumoId);
+      gerarContasPagarDaCompra(compraId, it.valorPago, hoje, lista.fornecedorId, 'avista', lista.metodoPagamento, 1, hoje, ins?ins.nome:'Insumo');
+    });
+    insumosAfetados.forEach(id=>atualizarCustoPelaUltimaCompra(id));
+    const n = lista.itens.length;
+    state.listaCompraAtual = null;
+    scheduleSave();
+    recalcBases();
+    renderAll();
+    toast(`${n} compra(s) confirmada(s)`);
+    document.querySelector('.tab-btn[data-tab="compras"]').click();
+  });
+}
+
+
+// Portado do Controle de Compras: manda a foto da nota pra API da Anthropic
+// (Claude), que devolve os itens em JSON. Você confere/ajusta antes de
+// confirmar — nada é salvo sem sua revisão.
+let notaImageBase64 = null;
+let notaImageMediaType = null;
+let reviewItemsNota = [];   // [{nomeLido, quantidade, unidadeLida, valorPago, insumoId}]
+let reviewDataNota = '';
+let editingApiKeyNota = false;
+
+const PROMPT_LEITURA_NOTA = `Você é um assistente que lê notas fiscais de mercado brasileiras a partir de uma foto.
+Extraia cada item comprado e devolva SOMENTE um JSON válido, sem markdown, sem comentários, sem texto antes ou depois, no formato exato:
+{"data": "AAAA-MM-DD ou null", "itens": [{"nome": "string", "quantidade": number, "unidade": "kg|g|litro|ml|unidade|pacote|caixa|fardo|botijão", "valorTotal": number}]}
+Regras:
+- "quantidade" e "valorTotal" devem ser números (use ponto decimal, nunca vírgula).
+- "valorTotal" é o valor total pago naquele item (quantidade x preço unitário), não apenas o preço unitário.
+- Se a nota mostrar peso/unidade (ex: "KG", "UN"), use isso para decidir a "unidade". Se não conseguir identificar, use "unidade".
+- Se não conseguir ler a data da nota, use null.
+- Ignore linhas que não sejam produtos (totais, descontos, forma de pagamento, etc).`;
+
+function maskApiKey(k){
+  if(!k) return '';
+  if(k.length<=10) return '•'.repeat(k.length);
+  return k.slice(0,7)+' •••• '+k.slice(-4);
+}
+
+// Tenta achar o insumo comprado correspondente ao nome lido na nota — exato
+// primeiro, depois por aproximação (um nome contém o outro).
+function matchInsumoComprado(nomeLido){
+  const n = normalizeNome(nomeLido);
+  const insumos = state.insumos.filter(i=>i.tipo==='Comprado');
+  let found = insumos.find(i=>normalizeNome(i.nome)===n);
+  if(found) return found.id;
+  found = insumos.find(i=>n.includes(normalizeNome(i.nome)) || normalizeNome(i.nome).includes(n));
+  return found ? found.id : '';
+}
+
+function handleNotaFile(e){
+  const file = e.target.files[0];
+  if(!file) return;
+  notaImageMediaType = file.type || 'image/jpeg';
+  const reader = new FileReader();
+  reader.onload = ()=>{
+    notaImageBase64 = reader.result.split(',')[1];
+    const img = document.getElementById('lnPreview');
+    if(img){ img.src = reader.result; img.style.display = 'block'; }
+  };
+  reader.readAsDataURL(file);
+}
+
+async function lerNotaComIA(){
+  const apiKey = (state.configuracoes && state.configuracoes.anthropicApiKey) || '';
+  const statusEl = document.getElementById('lnStatus');
+  if(!apiKey){ toast('Configure sua chave da API primeiro'); return; }
+  if(!notaImageBase64){ toast('Selecione uma foto da nota primeiro'); return; }
+  statusEl.textContent = 'Lendo nota fiscal com IA... isso pode levar alguns segundos.';
+  try{
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method:'POST',
+      headers:{
+        'content-type':'application/json',
+        'x-api-key':apiKey,
+        'anthropic-version':'2023-06-01',
+        'anthropic-dangerous-direct-browser-access':'true',
+      },
+      body: JSON.stringify({
+        model:'claude-sonnet-5',
+        max_tokens:2000,
+        messages:[{
+          role:'user',
+          content:[
+            {type:'image', source:{type:'base64', media_type:notaImageMediaType, data:notaImageBase64}},
+            {type:'text', text:PROMPT_LEITURA_NOTA},
+          ],
+        }],
+      }),
+    });
+    const data = await resp.json();
+    if(data.error){
+      statusEl.textContent = 'Erro da API: '+(data.error.message||'não foi possível ler a nota.');
+      return;
+    }
+    const textBlock = (data.content||[]).map(b=>b.text||'').join('\n');
+    const clean = textBlock.replace(/```json/g,'').replace(/```/g,'').trim();
+    let parsed;
+    try{ parsed = JSON.parse(clean); }
+    catch(e){
+      console.error('Resposta bruta da IA:', textBlock);
+      statusEl.textContent = 'Não consegui entender a resposta da IA. Tente uma foto mais nítida, com mais luz.';
+      return;
+    }
+    reviewDataNota = parsed.data && /^\d{4}-\d{2}-\d{2}$/.test(parsed.data) ? parsed.data : todayISO();
+    reviewItemsNota = (parsed.itens||[]).map(it=>({
+      nomeLido: it.nome || 'Item',
+      quantidade: Number(it.quantidade)||1,
+      unidadeLida: it.unidade || 'unidade',
+      valorPago: Number(it.valorTotal)||0,
+      insumoId: matchInsumoComprado(it.nome||''),
+    }));
+    statusEl.textContent = reviewItemsNota.length
+      ? `${reviewItemsNota.length} item(ns) encontrado(s). Confira e ajuste antes de salvar.`
+      : 'Não encontrei itens nessa imagem. Tente outra foto.';
+    renderLerNota();
+  }catch(err){
+    console.error(err);
+    statusEl.textContent = 'Erro de conexão ao chamar a IA. Verifique sua internet e a chave da API.';
+  }
+}
+
+function renderLerNota(){
+  const el = document.getElementById('panel-lernota');
+  const apiKey = (state.configuracoes && state.configuracoes.anthropicApiKey) || '';
+  const insumosComprados = state.insumos.filter(i=>i.tipo==='Comprado').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  const insumoOptionsNota = (selectedId)=>insumosComprados.map(i=>`<option value="${i.id}" ${i.id===selectedId?'selected':''}>${esc(i.nome)}</option>`).join('') + `<option value="__novo__">+ Cadastrar novo insumo...</option>`;
+
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Ler Nota (Foto)</h2>
+        <p>Tire uma foto da nota fiscal do mercado — a IA lê os itens pra você, e você confere antes de confirmar.</p>
+      </div>
+    </div>
+    <details style="margin-bottom:16px;">
+      <summary style="cursor:pointer; font-weight:600; font-size:13px; color:var(--ink-soft);">⚙️ Configuração da leitura por IA</summary>
+      <div style="margin-top:12px;">
+        ${apiKey && !editingApiKeyNota ? `
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span style="font-family:monospace; font-size:13px; color:var(--ink-soft);">Chave salva: ${esc(maskApiKey(apiKey))}</span>
+            <button class="btn btn-ghost btn-sm" id="btnTrocarApiKey">Trocar chave</button>
+          </div>
+        ` : `
+          <div class="field" style="max-width:360px;">
+            <label>Chave da API Anthropic (Claude)</label>
+            <input type="password" id="lnApiKey" placeholder="sk-ant-...">
+          </div>
+          <div style="margin-top:8px; display:flex; gap:8px;">
+            <button class="btn btn-ghost btn-sm" id="btnSalvarApiKey">Salvar chave</button>
+            ${apiKey?`<button class="btn btn-ghost btn-sm" id="btnCancelarApiKey">Cancelar</button>`:''}
+          </div>
+        `}
+        <div class="field-help" style="margin-top:10px;">Crie sua chave em <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com/settings/keys</a>. Ela fica salva junto com os dados do Painel — cada foto lida consome créditos da sua conta Anthropic (poucos centavos por nota). Como este app não tem servidor próprio, qualquer pessoa com acesso a este arquivo/link pode ver essa chave — use uma chave dedicada a esse uso, se possível.</div>
+      </div>
+    </details>
+    <div class="field" style="max-width:320px; margin-bottom:10px;">
+      <label>Foto da nota fiscal</label>
+      <input type="file" accept="image/*" capture="environment" id="lnFile">
+    </div>
+    <img id="lnPreview" style="display:none; max-width:280px; border-radius:8px; margin-bottom:10px; border:1px solid var(--border);">
+    <div><button class="btn btn-primary" id="btnLerNota">📷 Ler nota com IA</button></div>
+    <p id="lnStatus" class="muted" style="margin-top:10px; font-size:13px;"></p>
+
+    ${reviewItemsNota.length>0 ? `
+      <div style="margin-top:22px;">
+        <div class="subhead" style="margin-bottom:8px;">Itens encontrados — confira antes de salvar</div>
+        <div class="field" style="max-width:200px; margin-bottom:12px;">
+          <label>Data da compra (nota toda)</label>
+          <input type="date" id="lnData" value="${reviewDataNota}">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Lido na nota</th><th>Insumo</th><th>Quantidade</th><th>Valor pago</th><th></th></tr></thead>
+            <tbody>
+              ${reviewItemsNota.map((it,idx)=>`<tr data-idx="${idx}">
+                <td>${esc(it.nomeLido)}</td>
+                <td><select class="ln-insumo">${'<option value="">Selecione...</option>'+insumoOptionsNota(it.insumoId)}</select></td>
+                <td><input class="ln-qtde" type="number" step="0.01" min="0" value="${it.quantidade}" style="width:90px;"></td>
+                <td><input class="ln-valor" type="number" step="0.01" min="0" value="${it.valorPago}" style="width:100px;"></td>
+                <td><button class="remove-item-btn ln-remove" title="Remover">✕</button></td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex; gap:10px; margin-top:12px;">
+          <button class="btn btn-ghost btn-sm" id="btnLnAddRow">+ Adicionar linha</button>
+          <button class="btn btn-primary" id="btnLnConfirmar">✔ Confirmar e salvar todas</button>
+        </div>
+      </div>
+    ` : ''}
+  `;
+
+  document.getElementById('lnFile').addEventListener('change', handleNotaFile);
+  document.getElementById('btnLerNota').addEventListener('click', lerNotaComIA);
+  const btnTrocar = document.getElementById('btnTrocarApiKey');
+  if(btnTrocar) btnTrocar.addEventListener('click', ()=>{ editingApiKeyNota=true; renderLerNota(); });
+  const btnCancelar = document.getElementById('btnCancelarApiKey');
+  if(btnCancelar) btnCancelar.addEventListener('click', ()=>{ editingApiKeyNota=false; renderLerNota(); });
+  const btnSalvar = document.getElementById('btnSalvarApiKey');
+  if(btnSalvar) btnSalvar.addEventListener('click', ()=>{
+    const v = document.getElementById('lnApiKey').value.trim();
+    if(!v){ toast('Digite uma chave válida'); return; }
+    if(!state.configuracoes) state.configuracoes = {};
+    state.configuracoes.anthropicApiKey = v;
+    editingApiKeyNota = false;
+    scheduleSave();
+    renderLerNota();
+    toast('Chave salva');
+  });
+
+  if(reviewItemsNota.length>0){
+    document.getElementById('lnData').addEventListener('change', e=>{ reviewDataNota = e.target.value; });
+    document.querySelectorAll('#panel-lernota .ln-insumo').forEach(sel=>{
+      sel.addEventListener('change', e=>{
+        const idx = +e.target.closest('tr').dataset.idx;
+        if(e.target.value==='__novo__'){
+          const nome = reviewItemsNota[idx].nomeLido;
+          const novo = {id:uid('ins'), nome, tipo:'Comprado', categoria:'Outros',
+            precoCompra:0, quantoVem:1, unidQuantoVem:'UNIDADE', medida:'Unidade', custoMedida:0, recipeId:null};
+          touchMeta(novo);
+          state.insumos.push(novo);
+          reviewItemsNota[idx].insumoId = novo.id;
+          scheduleSave();
+          renderLerNota();
+          toast(`Insumo "${nome}" criado`);
+        }else{
+          reviewItemsNota[idx].insumoId = e.target.value;
+        }
+      });
+    });
+    document.querySelectorAll('#panel-lernota .ln-qtde').forEach(inp=>{
+      inp.addEventListener('input', e=>{ reviewItemsNota[+e.target.closest('tr').dataset.idx].quantidade = parseFloat(e.target.value)||0; });
+    });
+    document.querySelectorAll('#panel-lernota .ln-valor').forEach(inp=>{
+      inp.addEventListener('input', e=>{ reviewItemsNota[+e.target.closest('tr').dataset.idx].valorPago = parseFloat(e.target.value)||0; });
+    });
+    document.querySelectorAll('#panel-lernota .ln-remove').forEach(btn=>{
+      btn.addEventListener('click', ()=>{ reviewItemsNota.splice(+btn.closest('tr').dataset.idx,1); renderLerNota(); });
+    });
+    document.getElementById('btnLnAddRow').addEventListener('click', ()=>{
+      reviewItemsNota.push({nomeLido:'Novo item', quantidade:1, unidadeLida:'unidade', valorPago:0, insumoId:''});
+      renderLerNota();
+    });
+    document.getElementById('btnLnConfirmar').addEventListener('click', ()=>{
+      if(reviewItemsNota.length===0){ toast('Nada para salvar'); return; }
+      const invalido = reviewItemsNota.some(it=>!it.insumoId || !it.quantidade || !it.valorPago || it.quantidade<=0 || it.valorPago<=0);
+      if(invalido){ toast('Selecione o insumo e preencha quantidade/valor em todas as linhas'); return; }
+      const insumosAfetados = new Set();
+      reviewItemsNota.forEach(it=>{
+        const ins = getInsumo(it.insumoId);
+        state.compras.push({id:uid('compra'), insumoId:it.insumoId, data:reviewDataNota, quantidade:it.quantidade,
+          valorPago:it.valorPago, unidQuantoVem: ins?ins.unidQuantoVem:it.unidadeLida});
+        insumosAfetados.add(it.insumoId);
+      });
+      insumosAfetados.forEach(id=>atualizarCustoPelaUltimaCompra(id));
+      scheduleSave();
+      const n = reviewItemsNota.length;
+      reviewItemsNota = [];
+      notaImageBase64 = null;
+      notaImageMediaType = null;
+      recalcBases();
+      renderAll();
+      toast(`${n} compra(s) adicionada(s)`);
+      document.querySelector('.tab-btn[data-tab="compras"]').click();
+    });
+  }
+}
+
+
 let insumosFilter = '';
 let insumosTipoFilter = 'todos';
 let insumosCategoriaFilter = 'todos'; // 'todos' | nome de uma categoria em state.categoriasInsumo
@@ -2729,7 +3554,6 @@ function renderCustoFixo(){
   const el = document.getElementById('panel-custofixo');
   const cf = state.custoFixo;
   const meses = cf.faturamentoMeses;
-  const nomesMeses = ['Mês 1 (mais antigo)','Mês 2','Mês 3','Mês 4','Mês 5','Mês 6 (mais recente)'];
   el.innerHTML = `
     <div class="section-head">
       <div>
@@ -2739,9 +3563,12 @@ function renderCustoFixo(){
     </div>
     <div class="table-wrap" style="padding:20px 22px;">
       <div class="subhead" style="margin-bottom:6px;">Faturamento dos últimos 6 meses</div>
-      <div class="field-help" style="margin-bottom:10px;">Informe o que faturou em cada mês — a média é calculada automaticamente só com os meses preenchidos.</div>
+      <div class="field-help" style="margin-bottom:10px;">Escolha o mês/ano de cada um e informe o faturamento — a média é calculada automaticamente só com os meses preenchidos. Isso também é o que permite o DRE mostrar o mês certo (ex: "Setembro/2026").</div>
       <div class="field-row" style="grid-template-columns:repeat(3,1fr); gap:10px;">
-        ${meses.map((v,i)=>`<div class="field"><label>${nomesMeses[i]}</label><input class="cf-mes" data-idx="${i}" type="number" step="0.01" value="${v||''}" placeholder="R$"></div>`).join('')}
+        ${meses.map((v,i)=>`<div class="field">
+          <input class="cf-mes-label" data-idx="${i}" type="month" value="${cf.faturamentoMesesLabels[i]}">
+          <input class="cf-mes" data-idx="${i}" type="number" step="0.01" value="${v||''}" placeholder="R$">
+        </div>`).join('')}
       </div>
       <div class="calc-box" style="margin-top:10px;">
         <div class="calc-row total"><span>Faturamento médio (só meses preenchidos)</span><span class="num" id="fatMedioLabel">${fmtR$(mediaFaturamento(meses))}</span></div>
@@ -3096,6 +3923,7 @@ function renderCustoFixo(){
   document.getElementById('cfSave').addEventListener('click', ()=>{
     cf.faturamentoMeses = currentMeses();
     cf.faturamentoMedio = mediaFaturamento(cf.faturamentoMeses);
+    cf.faturamentoMesesLabels = Array.from(document.querySelectorAll('.cf-mes-label')).map((inp,i)=>inp.value||cf.faturamentoMesesLabels[i]);
     cf.diasTrabalhoMes = parseFloat(document.getElementById('cf_dias').value)||26;
     syncVariaveisFromDom();
     CUSTO_FIXO_CATEGORIAS.forEach(cat=>{
@@ -3841,6 +4669,876 @@ function renderVendasResumo(){
   wireFiltroSelect('vendasCatSelect', v=>{ vendasCategoriaFilter=v; renderVendasResumo(); });
 }
 
+// ===================== FORNECEDORES =====================
+function openFornecedoresManager(){
+  renderFornecedoresManager();
+}
+
+function renderFornecedoresManager(){
+  openModal(`
+    <div class="modal-head"><h3>Fornecedores</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-body">
+      <div class="field-help" style="margin-bottom:12px;">Cadastre os fornecedores que você compra — depois é só escolher na hora de registrar uma compra.</div>
+      <div id="fornecedorTableWrap"></div>
+      <button class="btn btn-ghost btn-sm" id="btnAddFornecedor" style="margin-top:10px;">+ Novo fornecedor</button>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" id="mFechar">Fechar</button></div>
+  `);
+  renderFornecedorTable();
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mFechar').addEventListener('click', closeModal);
+  document.getElementById('btnAddFornecedor').addEventListener('click', ()=>openFornecedorForm());
+}
+
+function renderFornecedorTable(){
+  const wrap = document.getElementById('fornecedorTableWrap');
+  if(!wrap) return;
+  const list = state.fornecedores.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  if(list.length===0){
+    wrap.innerHTML = emptyStateHtml('Nenhum fornecedor cadastrado', 'Cadastre o primeiro fornecedor.');
+    return;
+  }
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>Nome</th><th>Contato</th><th></th></tr></thead>
+      <tbody>
+        ${list.map(f=>`<tr data-id="${f.id}">
+          <td>${esc(f.nome)}</td>
+          <td>${esc(f.contato||'—')}</td>
+          ${acoesLinhaHtml(f.id, [
+            {classe:'edit-forn', icone:'✎', titulo:'Editar'},
+            {classe:'del-forn', icone:'🗑', titulo:'Excluir', tipo:'danger'},
+          ])}
+        </tr>`).join('')}
+      </tbody>
+    </table>
+  `;
+  wireAcoesLinha(wrap, {
+    '.edit-forn': id=>openFornecedorForm(id),
+    '.del-forn': id=>deleteFornecedor(id),
+  });
+}
+
+function openFornecedorForm(id){
+  const forn = id ? state.fornecedores.find(f=>f.id===id) : null;
+  const isEdit = !!forn;
+  openModal(`
+    <div class="modal-head"><h3>${isEdit?'Editar fornecedor':'Novo fornecedor'}</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-body">
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
+          <label>Nome do fornecedor</label>
+          <input id="f_nome" value="${esc(forn?forn.nome:'')}" placeholder="Ex: Distribuidora ABC">
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
+          <label>Contato (telefone, WhatsApp...)</label>
+          <input id="f_contato" value="${esc(forn?forn.contato||'':'')}" placeholder="Opcional">
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      ${isEdit?`<button class="btn btn-danger-ghost" id="mDelete">Excluir</button>`:''}
+      <button class="btn btn-ghost" id="mCancel">Cancelar</button>
+      <button class="btn btn-primary" id="mSave">Salvar</button>
+    </div>
+  `);
+  document.getElementById('mClose').addEventListener('click', ()=>renderFornecedoresManager());
+  document.getElementById('mCancel').addEventListener('click', ()=>renderFornecedoresManager());
+  if(isEdit) document.getElementById('mDelete').addEventListener('click', ()=>{ deleteFornecedor(id); });
+  document.getElementById('mSave').addEventListener('click', ()=>{
+    const nome = document.getElementById('f_nome').value.trim();
+    if(!nome){ toast('Informe o nome do fornecedor'); return; }
+    const contato = document.getElementById('f_contato').value.trim();
+    if(isEdit){ forn.nome=nome; forn.contato=contato; }
+    else{ state.fornecedores.push({id:uid('forn'), nome, contato}); }
+    scheduleSave();
+    renderFornecedoresManager();
+    toast('Fornecedor salvo');
+  });
+}
+
+function deleteFornecedor(id){
+  confirmDialog('Excluir este fornecedor? Compras e contas já lançadas com ele mantêm o histórico, só perdem a referência.', 'Excluir fornecedor').then(ok=>{
+    if(!ok) return;
+    state.fornecedores = state.fornecedores.filter(f=>f.id!==id);
+    scheduleSave();
+    renderFornecedoresManager();
+    toast('Fornecedor excluído');
+  });
+}
+
+// ===================== RESUMO DE GASTOS =====================
+// Junta insumo e não-insumo numa análise só: toda compra já gera um
+// lançamento em Contas a Pagar (categoria "Compra de insumo"), então esse
+// resumo lê direto de lá — não importa se o gasto veio de uma compra de
+// insumo ou de um lançamento avulso (aluguel, manutenção, imposto...).
+let resumoGastosInicio = '';
+let resumoGastosFim = '';
+let resumoGastosCategoria = 'todos';
+
+function renderResumoGastos(){
+  const el = document.getElementById('panel-resumogastos');
+  const hoje = todayISO();
+  if(!resumoGastosInicio) resumoGastosInicio = hoje.slice(0,8)+'01';
+  if(!resumoGastosFim) resumoGastosFim = hoje;
+
+  let noPeriodo = state.contasPagar.filter(c=>c.dataVencimento>=resumoGastosInicio && c.dataVencimento<=resumoGastosFim);
+  if(resumoGastosCategoria!=='todos') noPeriodo = noPeriodo.filter(c=>c.categoria===resumoGastosCategoria);
+  const pagos = noPeriodo.filter(c=>c.status==='Pago');
+  const pendentes = noPeriodo.filter(c=>c.status!=='Pago');
+  const totalPago = pagos.reduce((s,c)=>s+(c.valor||0),0);
+  const totalPendente = pendentes.reduce((s,c)=>s+(c.valor||0),0);
+  const totalInsumo = pagos.filter(c=>c.categoria==='Compra de insumo').reduce((s,c)=>s+(c.valor||0),0);
+  const totalOutros = totalPago - totalInsumo;
+
+  const porCategoria = {};
+  pagos.forEach(c=>{ porCategoria[c.categoria] = (porCategoria[c.categoria]||0) + (c.valor||0); });
+  const rankingCategoria = Object.entries(porCategoria).map(([nome,valor])=>({nome,valor})).sort((a,b)=>b.valor-a.valor);
+
+  const porFornecedor = {};
+  pagos.forEach(c=>{
+    const forn = state.fornecedores.find(f=>f.id===c.fornecedorId);
+    const nome = forn ? forn.nome : 'Sem fornecedor';
+    porFornecedor[nome] = (porFornecedor[nome]||0) + (c.valor||0);
+  });
+  const rankingFornecedor = Object.entries(porFornecedor).map(([nome,valor])=>({nome,valor})).sort((a,b)=>b.valor-a.valor);
+
+  const abcCategoria = curvaABC(rankingCategoria);
+  const abcFornecedor = curvaABC(rankingFornecedor);
+
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Resumo de Gastos</h2>
+        <p>Todo gasto do período — insumo ou não — num só lugar. Vem direto de Contas a Pagar, então cobre compras e lançamentos avulsos (aluguel, imposto, manutenção...) juntos.</p>
+      </div>
+    </div>
+    <div class="field-row" style="margin-bottom:14px;">
+      <div class="field">
+        <label>Período — início</label>
+        <input id="rg_inicio" type="date" value="${resumoGastosInicio}">
+      </div>
+      <div class="field">
+        <label>Período — fim</label>
+        <input id="rg_fim" type="date" value="${resumoGastosFim}">
+      </div>
+      ${filtroSelectHtml('rg_categoria', 'Categoria', resumoGastosCategoria, [
+        {value:'todos', label:'Todas'},
+        ...state.categoriasContaPagar.map(c=>({value:c, label:c})),
+      ])}
+    </div>
+
+    <div class="kpi-grid" style="margin-bottom:20px;">
+      <div class="kpi-card"><div class="kpi-icon c-accent">${ICON.dollar}</div><div class="label">Total pago no período</div><div class="value" style="font-size:19px;">${fmtR$(totalPago)}</div><div class="sub">${pagos.length} lançamento(s)</div></div>
+      <div class="kpi-card"><div class="kpi-icon c-violet">${ICON.tag}</div><div class="label">Insumo vs. resto</div><div class="value" style="font-size:16px;">${fmtR$(totalInsumo)} / ${fmtR$(totalOutros)}</div><div class="sub">Compra de insumo / demais categorias</div></div>
+      <div class="kpi-card"><div class="kpi-icon c-amber">${ICON.chart}</div><div class="label">Ainda em aberto no período</div><div class="value" style="font-size:19px;">${fmtR$(totalPendente)}</div><div class="sub">${pendentes.length} lançamento(s) pendente(s)/atrasado(s)</div></div>
+    </div>
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:20px;" id="rgGrids">
+      <div>
+        <div class="subhead" style="margin-bottom:10px;">Onde o dinheiro foi (categoria)</div>
+        <div class="table-wrap">${rankingSimplesTable(rankingCategoria, totalPago)}</div>
+      </div>
+      <div>
+        <div class="subhead" style="margin-bottom:10px;">Onde o dinheiro foi (fornecedor)</div>
+        <div class="table-wrap">${rankingSimplesTable(rankingFornecedor.slice(0,10), totalPago)}</div>
+      </div>
+    </div>
+
+    <div class="subhead" style="margin-bottom:2px;">Curva ABC por categoria</div>
+    <div class="field-help" style="margin-bottom:10px;">Onde vale a pena focar esforço de redução de custo — classe A concentra a maior fatia do gasto.</div>
+    <div class="table-wrap" style="margin-bottom:20px;">${curvaABCTable(abcCategoria)}</div>
+
+    <div class="subhead" style="margin-bottom:2px;">Curva ABC por fornecedor</div>
+    <div class="table-wrap">${curvaABCTable(abcFornecedor)}</div>
+  `;
+  const grids = document.getElementById('rgGrids');
+  if(window.innerWidth < 720) grids.style.gridTemplateColumns = '1fr';
+  document.getElementById('rg_inicio').addEventListener('change', e=>{ resumoGastosInicio=e.target.value; renderResumoGastos(); });
+  document.getElementById('rg_fim').addEventListener('change', e=>{ resumoGastosFim=e.target.value; renderResumoGastos(); });
+  wireFiltroSelect('rg_categoria', v=>{ resumoGastosCategoria=v; renderResumoGastos(); });
+}
+
+// ===================== CONTAS A PAGAR =====================
+// Toda saída de dinheiro passa por aqui: compras (à vista já nascem pagas, a
+// prazo geram parcelas em aberto), custos fixos recorrentes, e lançamentos
+// avulsos que você cadastrar na mão.
+function removerContasPagarDaOrigem(origem, origemId){
+  state.contasPagar = state.contasPagar.filter(c=>!(c.origem===origem && c.origemId===origemId));
+}
+
+function gerarContasPagarDaCompra(compraId, valorPago, data, fornecedorId, formaPagamento, metodoPagamento, totalParcelas, primeiroVencimento, nomeInsumo){
+  if(formaPagamento==='avista'){
+    state.contasPagar.push({
+      id:uid('cp'), descricao:`Compra: ${nomeInsumo}`, categoria:'Compra de insumo', valor:valorPago,
+      dataEmissao:data, dataVencimento:data, dataPagamento:data, status:'Pago',
+      formaPagamento:'avista', metodoPagamento, fornecedorId, parcela:1, totalParcelas:1, origem:'compra', origemId:compraId,
+    });
+  }else{
+    const valorParcela = Math.round((valorPago/totalParcelas)*100)/100;
+    for(let i=0;i<totalParcelas;i++){
+      const venc = new Date(primeiroVencimento+'T00:00:00');
+      venc.setDate(venc.getDate()+30*i);
+      state.contasPagar.push({
+        id:uid('cp'), descricao:`Compra: ${nomeInsumo}${totalParcelas>1?` (${i+1}/${totalParcelas})`:''}`, categoria:'Compra de insumo', valor:valorParcela,
+        dataEmissao:data, dataVencimento:venc.toISOString().slice(0,10), dataPagamento:null, status:'Pendente',
+        formaPagamento:'aprazo', metodoPagamento, fornecedorId, parcela:i+1, totalParcelas, origem:'compra', origemId:compraId,
+      });
+    }
+  }
+}
+
+function openCategoriasContaPagarForm(){
+  let categorias = state.categoriasContaPagar.slice();
+  function bodyHtml(){
+    return categorias.map((c,idx)=>`
+      <div class="cost-line" data-idx="${idx}" style="grid-template-columns:1fr auto;">
+        <input class="cat-nome-input" value="${esc(c)}">
+        <button class="remove-item-btn del-cat" title="Remover">✕</button>
+      </div>
+    `).join('') || `<div class="muted" style="font-size:12.5px; padding:6px 0;">Nenhuma categoria ainda.</div>`;
+  }
+  openModal(`
+    <div class="modal-head"><h3>Categorias de Contas a Pagar</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-body">
+      <div class="field-help" style="margin-bottom:12px;">Organize os lançamentos do jeito que fizer sentido (ex: Custo fixo, Imposto, Manutenção...).</div>
+      <div id="catLinesCP">${bodyHtml()}</div>
+      <button class="btn btn-ghost btn-sm" id="addCatCP" style="margin-top:8px;">+ Nova categoria</button>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="mCancel">Cancelar</button>
+      <button class="btn btn-primary" id="mSave">Salvar</button>
+    </div>
+  `);
+  function rerenderLines(){
+    document.getElementById('catLinesCP').innerHTML = bodyHtml();
+    wireLines();
+  }
+  function wireLines(){
+    document.querySelectorAll('#catLinesCP .cat-nome-input').forEach(inp=>{
+      inp.addEventListener('input', e=>{
+        const idx = +e.target.closest('.cost-line').dataset.idx;
+        categorias[idx] = e.target.value;
+      });
+    });
+    document.querySelectorAll('#catLinesCP .del-cat').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const idx = +btn.closest('.cost-line').dataset.idx;
+        categorias.splice(idx,1);
+        rerenderLines();
+      });
+    });
+  }
+  wireLines();
+  document.getElementById('addCatCP').addEventListener('click', ()=>{
+    categorias.push('');
+    rerenderLines();
+  });
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mCancel').addEventListener('click', closeModal);
+  document.getElementById('mSave').addEventListener('click', async ()=>{
+    let novasCategorias = categorias.map(c=>c.trim()).filter(c=>c);
+    if(!novasCategorias.includes('Outro')) novasCategorias.push('Outro');
+    const removidas = state.categoriasContaPagar.filter(c=>!novasCategorias.includes(c));
+    if(removidas.length>0){
+      const afetados = state.contasPagar.filter(c=>removidas.includes(c.categoria)).length;
+      if(afetados>0){
+        const ok = await confirmDialog(`${afetados} lançamento(s) usam uma categoria que você removeu (${removidas.join(', ')}). Serão movidos para "Outro". Continuar?`, 'Remover categoria');
+        if(!ok) return;
+        state.contasPagar.forEach(c=>{ if(removidas.includes(c.categoria)) c.categoria = 'Outro'; });
+      }
+    }
+    state.categoriasContaPagar = novasCategorias;
+    if(contasPagarFiltroCategoria!=='todos' && !novasCategorias.includes(contasPagarFiltroCategoria)) contasPagarFiltroCategoria = 'todos';
+    scheduleSave();
+    closeModal();
+    renderAll();
+    toast('Categorias atualizadas');
+  });
+}
+
+function marcarContaPagarComoPaga(id){
+  const c = state.contasPagar.find(x=>x.id===id);
+  if(!c) return;
+  c.status = 'Pago';
+  c.dataPagamento = todayISO();
+  scheduleSave();
+  renderAll();
+  toast('Marcado como pago');
+}
+
+function statusContaPagar(c){
+  if(c.status==='Pago') return 'Pago';
+  return c.dataVencimento && c.dataVencimento < todayISO() ? 'Atrasado' : 'Pendente';
+}
+
+let contasPagarFiltroStatus = 'todos';
+let contasPagarFiltroCategoria = 'todos';
+let contasPagarFiltroMetodo = 'todos';
+
+function renderContasPagar(){
+  const el = document.getElementById('panel-contaspagar');
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Contas a Pagar</h2>
+        <p>Compras a prazo, custos fixos e lançamentos avulsos — tudo que sai do caixa.</p>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-ghost" id="btnGerenciarCategoriasCP">⚙ Categorias</button>
+        <button class="btn btn-primary" id="btnAddContaPagar">+ Novo lançamento</button>
+      </div>
+    </div>
+    <div class="field-row" style="margin-bottom:14px;">
+      ${filtroSelectHtml('cpStatusSelect', 'Status', contasPagarFiltroStatus, [
+        {value:'todos', label:'Todos'},
+        {value:'Pendente', label:'Pendente'},
+        {value:'Atrasado', label:'Atrasado'},
+        {value:'Pago', label:'Pago'},
+      ])}
+      ${filtroSelectHtml('cpCategoriaSelect', 'Categoria', contasPagarFiltroCategoria, [
+        {value:'todos', label:'Todas'},
+        ...state.categoriasContaPagar.map(c=>({value:c, label:c})),
+      ])}
+      ${filtroSelectHtml('cpMetodoSelect', 'Método de pagamento', contasPagarFiltroMetodo, [
+        {value:'todos', label:'Todos'},
+        ...METODOS_PAGAMENTO.map(m=>({value:m, label:m})),
+      ])}
+    </div>
+    <div class="table-wrap"><div id="contaPagarTableWrap"></div></div>
+  `;
+  document.getElementById('btnAddContaPagar').addEventListener('click', ()=>openContaPagarForm());
+  document.getElementById('btnGerenciarCategoriasCP').addEventListener('click', ()=>openCategoriasContaPagarForm());
+  wireFiltroSelect('cpStatusSelect', v=>{ contasPagarFiltroStatus=v; renderContaPagarTable(); });
+  wireFiltroSelect('cpCategoriaSelect', v=>{ contasPagarFiltroCategoria=v; renderContaPagarTable(); });
+  wireFiltroSelect('cpMetodoSelect', v=>{ contasPagarFiltroMetodo=v; renderContaPagarTable(); });
+  renderContaPagarTable();
+}
+
+function renderContaPagarTable(){
+  const wrap = document.getElementById('contaPagarTableWrap');
+  let list = state.contasPagar.slice();
+  if(contasPagarFiltroStatus!=='todos') list = list.filter(c=>statusContaPagar(c)===contasPagarFiltroStatus);
+  if(contasPagarFiltroCategoria!=='todos') list = list.filter(c=>c.categoria===contasPagarFiltroCategoria);
+  if(contasPagarFiltroMetodo!=='todos') list = list.filter(c=>c.metodoPagamento===contasPagarFiltroMetodo);
+  list.sort((a,b)=>(a.dataVencimento||'').localeCompare(b.dataVencimento||''));
+  if(list.length===0){
+    wrap.innerHTML = emptyStateHtml('Nenhum lançamento encontrado', 'Registre uma compra a prazo ou crie um lançamento avulso.');
+    return;
+  }
+  const totalPendente = list.filter(c=>statusContaPagar(c)!=='Pago').reduce((s,c)=>s+(c.valor||0),0);
+  wrap.innerHTML = `
+    <div style="padding:12px 16px; border-bottom:1px solid var(--border); font-size:12.5px;" class="muted">
+      ${list.length} lançamento(s) · em aberto nesta lista: <b style="color:var(--ink);">${fmtR$(totalPendente)}</b>
+    </div>
+    <table>
+      <thead><tr><th>Vencimento</th><th>Descrição</th><th>Categoria</th><th>Fornecedor</th><th>Método</th><th>Valor</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        ${list.map(c=>{
+          const st = statusContaPagar(c);
+          const forn = state.fornecedores.find(f=>f.id===c.fornecedorId);
+          const corSt = st==='Pago'?'tag-preparado':st==='Atrasado'?'tag-danger':'tag-comprado';
+          return `<tr data-id="${c.id}">
+            <td>${c.dataVencimento?c.dataVencimento.split('-').reverse().join('/'):'—'}</td>
+            <td>${esc(c.descricao)}</td>
+            <td>${esc(c.categoria)}</td>
+            <td>${forn?esc(forn.nome):'<span class="muted">—</span>'}</td>
+            <td>${esc(c.metodoPagamento||'—')}</td>
+            <td class="num">${fmtR$(c.valor)}</td>
+            <td><span class="tag ${corSt}">${st}</span></td>
+            ${acoesLinhaHtml(c.id, st!=='Pago' ? [
+              {classe:'pagar-cp', icone:'✓', titulo:'Marcar como pago'},
+              {classe:'edit-cp', icone:'✎', titulo:'Editar'},
+              {classe:'del-cp', icone:'🗑', titulo:'Excluir', tipo:'danger'},
+            ] : [
+              {classe:'edit-cp', icone:'✎', titulo:'Editar'},
+              {classe:'del-cp', icone:'🗑', titulo:'Excluir', tipo:'danger'},
+            ])}
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+  wireAcoesLinha(wrap, {
+    '.pagar-cp': id=>marcarContaPagarComoPaga(id),
+    '.edit-cp': id=>openContaPagarForm(id),
+    '.del-cp': id=>deleteContaPagar(id),
+  });
+}
+
+function openContaPagarForm(id){
+  const conta = id ? state.contasPagar.find(c=>c.id===id) : null;
+  const isEdit = !!conta;
+  const gerada = conta && conta.origem && conta.origem!=='manual';
+  openModal(`
+    <div class="modal-head"><h3>${isEdit?'Editar lançamento':'Novo lançamento'}</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-body">
+      ${gerada?`<div class="field-help" style="margin-bottom:10px; padding:9px 11px; border-radius:8px; background:var(--surface-2);">Esse lançamento foi gerado automaticamente (origem: ${esc(conta.origem)}). Editar aqui só muda esse registro, não a compra original.</div>`:''}
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
+          <label>Descrição</label>
+          <input id="f_descricao" value="${esc(conta?conta.descricao:'')}" placeholder="Ex: Aluguel de setembro">
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Categoria</label>
+          <select id="f_categoria">
+            ${state.categoriasContaPagar.map(c=>`<option value="${esc(c)}" ${conta&&conta.categoria===c?'selected':''}>${esc(c)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label>Fornecedor</label>
+          <select id="f_fornecedor">
+            <option value="">Sem fornecedor</option>
+            ${state.fornecedores.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(f=>`<option value="${f.id}" ${conta&&conta.fornecedorId===f.id?'selected':''}>${esc(f.nome)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Valor (R$)</label>
+          <input id="f_valor" type="number" step="0.01" min="0" value="${conta?conta.valor:''}" placeholder="0,00">
+        </div>
+        <div class="field">
+          <label>Vencimento</label>
+          <input id="f_vencimento" type="date" value="${conta?conta.dataVencimento:todayISO()}">
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Método de pagamento</label>
+          <select id="f_metodoPagamento">
+            ${METODOS_PAGAMENTO.map(m=>`<option value="${esc(m)}" ${conta&&conta.metodoPagamento===m?'selected':''}>${esc(m)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field" style="justify-content:flex-end;">
+          <label><input type="checkbox" id="f_pago" ${conta&&conta.status==='Pago'?'checked':''} style="width:auto; margin-right:6px;">Já foi pago</label>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      ${isEdit?`<button class="btn btn-danger-ghost" id="mDelete">Excluir</button>`:''}
+      <button class="btn btn-ghost" id="mCancel">Cancelar</button>
+      <button class="btn btn-primary" id="mSave">Salvar</button>
+    </div>
+  `);
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mCancel').addEventListener('click', closeModal);
+  if(isEdit) document.getElementById('mDelete').addEventListener('click', ()=>{ closeModal(); deleteContaPagar(id); });
+  document.getElementById('mSave').addEventListener('click', ()=>{
+    const descricao = document.getElementById('f_descricao').value.trim();
+    const categoria = document.getElementById('f_categoria').value;
+    const fornecedorId = document.getElementById('f_fornecedor').value || null;
+    const valor = parseFloat(document.getElementById('f_valor').value)||0;
+    const dataVencimento = document.getElementById('f_vencimento').value;
+    const metodoPagamento = document.getElementById('f_metodoPagamento').value;
+    const pago = document.getElementById('f_pago').checked;
+    if(!descricao){ toast('Informe a descrição'); return; }
+    if(valor<=0){ toast('Informe o valor'); return; }
+    if(!dataVencimento){ toast('Informe o vencimento'); return; }
+    if(isEdit){
+      conta.descricao=descricao; conta.categoria=categoria; conta.fornecedorId=fornecedorId; conta.valor=valor;
+      conta.dataVencimento=dataVencimento; conta.metodoPagamento=metodoPagamento; conta.status = pago?'Pago':'Pendente';
+      conta.dataPagamento = pago ? (conta.dataPagamento||todayISO()) : null;
+    }else{
+      state.contasPagar.push({
+        id:uid('cp'), descricao, categoria, valor, dataEmissao:todayISO(), dataVencimento, metodoPagamento,
+        dataPagamento: pago?todayISO():null, status: pago?'Pago':'Pendente',
+        formaPagamento:'manual', fornecedorId, parcela:1, totalParcelas:1, origem:'manual', origemId:null,
+      });
+    }
+    scheduleSave();
+    closeModal();
+    renderAll();
+    toast('Lançamento salvo');
+  });
+}
+
+function deleteContaPagar(id){
+  confirmDialog('Excluir este lançamento de Contas a Pagar?', 'Excluir lançamento').then(ok=>{
+    if(!ok) return;
+    state.contasPagar = state.contasPagar.filter(c=>c.id!==id);
+    scheduleSave();
+    renderAll();
+    toast('Lançamento excluído');
+  });
+}
+
+
+// ===================== CONTAS A RECEBER =====================
+// Toda entrada de dinheiro prevista — vendas por canal, considerando que o
+// recebimento nem sempre é na hora (cartão demora a cair, iFood repassa
+// semanal). Lançamento manual por enquanto: você registra o valor e a data
+// prevista de recebimento; quando cair na conta, marca como recebido.
+let contasReceberFiltroStatus = 'todos';
+
+function statusContaReceber(c){
+  if(c.status==='Recebido') return 'Recebido';
+  return c.dataPrevista && c.dataPrevista < todayISO() ? 'Atrasado' : 'Previsto';
+}
+
+function renderContasReceber(){
+  const el = document.getElementById('panel-contasreceber');
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Contas a Receber</h2>
+        <p>Entradas previstas por canal de venda — cartão, iFood, dinheiro no salão.</p>
+      </div>
+      <button class="btn btn-primary" id="btnAddContaReceber">+ Novo lançamento</button>
+    </div>
+    <div class="field-row" style="margin-bottom:14px;">
+      ${filtroSelectHtml('crStatusSelect', 'Status', contasReceberFiltroStatus, [
+        {value:'todos', label:'Todos'},
+        {value:'Previsto', label:'Previsto'},
+        {value:'Atrasado', label:'Atrasado'},
+        {value:'Recebido', label:'Recebido'},
+      ])}
+    </div>
+    <div class="table-wrap"><div id="contaReceberTableWrap"></div></div>
+  `;
+  document.getElementById('btnAddContaReceber').addEventListener('click', ()=>openContaReceberForm());
+  wireFiltroSelect('crStatusSelect', v=>{ contasReceberFiltroStatus=v; renderContaReceberTable(); });
+  renderContaReceberTable();
+}
+
+function renderContaReceberTable(){
+  const wrap = document.getElementById('contaReceberTableWrap');
+  let list = state.contasReceber.slice();
+  if(contasReceberFiltroStatus!=='todos') list = list.filter(c=>statusContaReceber(c)===contasReceberFiltroStatus);
+  list.sort((a,b)=>(a.dataPrevista||'').localeCompare(b.dataPrevista||''));
+  if(list.length===0){
+    wrap.innerHTML = emptyStateHtml('Nenhum lançamento encontrado', 'Registre uma entrada prevista de um canal de venda.');
+    return;
+  }
+  const totalPrevisto = list.filter(c=>statusContaReceber(c)!=='Recebido').reduce((s,c)=>s+(c.valor||0),0);
+  wrap.innerHTML = `
+    <div style="padding:12px 16px; border-bottom:1px solid var(--border); font-size:12.5px;" class="muted">
+      ${list.length} lançamento(s) · a receber nesta lista: <b style="color:var(--ink);">${fmtR$(totalPrevisto)}</b>
+    </div>
+    <table>
+      <thead><tr><th>Previsão</th><th>Descrição</th><th>Canal</th><th>Método</th><th>Valor</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        ${list.map(c=>{
+          const st = statusContaReceber(c);
+          const canal = getCanal(c.canalId);
+          const corSt = st==='Recebido'?'tag-preparado':st==='Atrasado'?'tag-danger':'tag-comprado';
+          return `<tr data-id="${c.id}">
+            <td>${c.dataPrevista?c.dataPrevista.split('-').reverse().join('/'):'—'}</td>
+            <td>${esc(c.descricao)}</td>
+            <td>${canal?esc(canal.nome):'<span class="muted">—</span>'}</td>
+            <td>${esc(c.metodoPagamento||'—')}</td>
+            <td class="num">${fmtR$(c.valor)}</td>
+            <td><span class="tag ${corSt}">${st}</span></td>
+            ${acoesLinhaHtml(c.id, st!=='Recebido' ? [
+              {classe:'receber-cr', icone:'✓', titulo:'Marcar como recebido'},
+              {classe:'edit-cr', icone:'✎', titulo:'Editar'},
+              {classe:'del-cr', icone:'🗑', titulo:'Excluir', tipo:'danger'},
+            ] : [
+              {classe:'edit-cr', icone:'✎', titulo:'Editar'},
+              {classe:'del-cr', icone:'🗑', titulo:'Excluir', tipo:'danger'},
+            ])}
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+  wireAcoesLinha(wrap, {
+    '.receber-cr': id=>marcarContaReceberComoRecebida(id),
+    '.edit-cr': id=>openContaReceberForm(id),
+    '.del-cr': id=>deleteContaReceber(id),
+  });
+}
+
+function marcarContaReceberComoRecebida(id){
+  const c = state.contasReceber.find(x=>x.id===id);
+  if(!c) return;
+  c.status='Recebido'; c.dataRecebimento=todayISO();
+  scheduleSave(); renderAll(); toast('Marcado como recebido');
+}
+
+function openContaReceberForm(id){
+  const conta = id ? state.contasReceber.find(c=>c.id===id) : null;
+  const isEdit = !!conta;
+  openModal(`
+    <div class="modal-head"><h3>${isEdit?'Editar lançamento':'Novo lançamento'}</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-body">
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
+          <label>Descrição</label>
+          <input id="f_descricao" value="${esc(conta?conta.descricao:'')}" placeholder="Ex: Vendas cartão - semana 1">
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Canal de venda</label>
+          <select id="f_canal">
+            <option value="">Sem canal específico</option>
+            ${state.canaisVenda.map(c=>`<option value="${c.id}" ${conta&&conta.canalId===c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label>Valor (R$)</label>
+          <input id="f_valor" type="number" step="0.01" min="0" value="${conta?conta.valor:''}" placeholder="0,00">
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Data prevista de recebimento</label>
+          <input id="f_dataPrevista" type="date" value="${conta?conta.dataPrevista:todayISO()}">
+        </div>
+        <div class="field">
+          <label>Método de pagamento</label>
+          <select id="f_metodoPagamento">
+            ${METODOS_PAGAMENTO.map(m=>`<option value="${esc(m)}" ${conta&&conta.metodoPagamento===m?'selected':''}>${esc(m)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
+          <label><input type="checkbox" id="f_recebido" ${conta&&conta.status==='Recebido'?'checked':''} style="width:auto; margin-right:6px;">Já recebido</label>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      ${isEdit?`<button class="btn btn-danger-ghost" id="mDelete">Excluir</button>`:''}
+      <button class="btn btn-ghost" id="mCancel">Cancelar</button>
+      <button class="btn btn-primary" id="mSave">Salvar</button>
+    </div>
+  `);
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mCancel').addEventListener('click', closeModal);
+  if(isEdit) document.getElementById('mDelete').addEventListener('click', ()=>{ closeModal(); deleteContaReceber(id); });
+  document.getElementById('mSave').addEventListener('click', ()=>{
+    const descricao = document.getElementById('f_descricao').value.trim();
+    const canalId = document.getElementById('f_canal').value || null;
+    const valor = parseFloat(document.getElementById('f_valor').value)||0;
+    const dataPrevista = document.getElementById('f_dataPrevista').value;
+    const metodoPagamento = document.getElementById('f_metodoPagamento').value;
+    const recebido = document.getElementById('f_recebido').checked;
+    if(!descricao){ toast('Informe a descrição'); return; }
+    if(valor<=0){ toast('Informe o valor'); return; }
+    if(!dataPrevista){ toast('Informe a data prevista'); return; }
+    if(isEdit){
+      conta.descricao=descricao; conta.canalId=canalId; conta.valor=valor; conta.dataPrevista=dataPrevista;
+      conta.metodoPagamento=metodoPagamento;
+      conta.status = recebido?'Recebido':'Previsto';
+      conta.dataRecebimento = recebido?(conta.dataRecebimento||todayISO()):null;
+    }else{
+      state.contasReceber.push({id:uid('cr'), descricao, canalId, valor, dataVenda:todayISO(), dataPrevista, metodoPagamento,
+        dataRecebimento: recebido?todayISO():null, status: recebido?'Recebido':'Previsto'});
+    }
+    scheduleSave();
+    closeModal();
+    renderAll();
+    toast('Lançamento salvo');
+  });
+}
+
+function deleteContaReceber(id){
+  confirmDialog('Excluir este lançamento de Contas a Receber?', 'Excluir lançamento').then(ok=>{
+    if(!ok) return;
+    state.contasReceber = state.contasReceber.filter(c=>c.id!==id);
+    scheduleSave();
+    renderAll();
+    toast('Lançamento excluído');
+  });
+}
+
+// ===================== CONCILIAÇÃO =====================
+// Compara o que o sistema acha que entrou/saiu (Contas a Pagar pagas +
+// Contas a Receber recebidas, no período) contra o saldo real informado do
+// banco/caixa — sinalizando a diferença, se houver.
+function renderConciliacao(){
+  const el = document.getElementById('panel-conciliacao');
+  const hoje = todayISO();
+  const primeiroDiaMes = hoje.slice(0,8)+'01';
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Conciliação</h2>
+        <p>Confira se o que o sistema registrou bate com o extrato real do banco/caixa, num período.</p>
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>Período — início</label>
+        <input id="conc_inicio" type="date" value="${primeiroDiaMes}">
+      </div>
+      <div class="field">
+        <label>Período — fim</label>
+        <input id="conc_fim" type="date" value="${hoje}">
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field" style="grid-column:1/-1;">
+        <label>Saldo informado pelo banco/caixa nesse período (R$)</label>
+        <input id="conc_saldoBanco" type="number" step="0.01" placeholder="0,00">
+      </div>
+    </div>
+    <div style="text-align:right; margin-bottom:16px;"><button class="btn btn-primary" id="btnCalcularConciliacao">Calcular</button></div>
+    <div id="conciliacaoResultado"></div>
+    <div class="subhead" style="margin-top:20px;">Conciliações anteriores</div>
+    <div class="table-wrap"><div id="conciliacaoHistoricoWrap"></div></div>
+  `;
+  document.getElementById('btnCalcularConciliacao').addEventListener('click', calcularConciliacao);
+  renderConciliacaoHistorico();
+}
+
+function calcularConciliacao(){
+  const inicio = document.getElementById('conc_inicio').value;
+  const fim = document.getElementById('conc_fim').value;
+  const saldoBanco = parseFloat(document.getElementById('conc_saldoBanco').value)||0;
+  if(!inicio || !fim){ toast('Informe o período'); return; }
+  const pagas = state.contasPagar.filter(c=>c.status==='Pago' && c.dataPagamento>=inicio && c.dataPagamento<=fim);
+  const recebidas = state.contasReceber.filter(c=>c.status==='Recebido' && c.dataRecebimento>=inicio && c.dataRecebimento<=fim);
+  const totalSaidas = pagas.reduce((s,c)=>s+(c.valor||0),0);
+  const totalEntradas = recebidas.reduce((s,c)=>s+(c.valor||0),0);
+  const saldoSistema = totalEntradas - totalSaidas;
+  const diferenca = saldoBanco - saldoSistema;
+  const divergente = Math.abs(diferenca) >= 0.01;
+
+  // Detalhamento por método de pagamento — ajuda a bater contra pedaços
+  // específicos do extrato (ex: só os PIX, só o cartão), em vez de só o total.
+  const porMetodo = {};
+  METODOS_PAGAMENTO.forEach(m=>{ porMetodo[m] = {entradas:0, saidas:0}; });
+  pagas.forEach(c=>{ const m=c.metodoPagamento||'Outro'; if(!porMetodo[m]) porMetodo[m]={entradas:0,saidas:0}; porMetodo[m].saidas += c.valor||0; });
+  recebidas.forEach(c=>{ const m=c.metodoPagamento||'Outro'; if(!porMetodo[m]) porMetodo[m]={entradas:0,saidas:0}; porMetodo[m].entradas += c.valor||0; });
+  const linhasMetodo = Object.entries(porMetodo).filter(([,v])=>v.entradas>0||v.saidas>0);
+
+  document.getElementById('conciliacaoResultado').innerHTML = `
+    <div class="calc-box">
+      <div class="calc-row"><span>Total de entradas recebidas no período (Contas a Receber)</span><span class="num">${fmtR$(totalEntradas)}</span></div>
+      <div class="calc-row"><span>Total de saídas pagas no período (Contas a Pagar)</span><span class="num">${fmtR$(totalSaidas)}</span></div>
+      <div class="calc-row total"><span>Saldo segundo o sistema</span><span class="num">${fmtR$(saldoSistema)}</span></div>
+      <div class="calc-row"><span>Saldo informado do banco/caixa</span><span class="num">${fmtR$(saldoBanco)}</span></div>
+      <div class="calc-row total" style="${divergente?'color:var(--red);':'color:var(--green);'}"><span>${divergente?'⚠ Diferença encontrada':'✅ Bate certinho'}</span><span class="num">${fmtR$(diferenca)}</span></div>
+    </div>
+    ${linhasMetodo.length?`
+    <div class="subhead" style="margin-top:16px; margin-bottom:8px;">Detalhamento por método de pagamento</div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Método</th><th>Entradas</th><th>Saídas</th><th>Líquido</th></tr></thead>
+        <tbody>
+          ${linhasMetodo.map(([m,v])=>`<tr>
+            <td>${esc(m)}</td>
+            <td class="num">${fmtR$(v.entradas)}</td>
+            <td class="num">${fmtR$(v.saidas)}</td>
+            <td class="num">${fmtR$(v.entradas-v.saidas)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+    `:''}
+  `;
+  state.conciliacoes.push({id:uid('conc'), periodoInicio:inicio, periodoFim:fim, saldoSistema, saldoBanco, diferenca, criadoEm:new Date().toISOString()});
+  scheduleSave();
+  renderConciliacaoHistorico();
+}
+
+function renderConciliacaoHistorico(){
+  const wrap = document.getElementById('conciliacaoHistoricoWrap');
+  if(!wrap) return;
+  const list = state.conciliacoes.slice().sort((a,b)=>b.criadoEm.localeCompare(a.criadoEm));
+  if(list.length===0){
+    wrap.innerHTML = emptyStateHtml('Nenhuma conciliação feita ainda', 'Calcule a primeira acima.');
+    return;
+  }
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>Período</th><th>Saldo sistema</th><th>Saldo banco</th><th>Diferença</th></tr></thead>
+      <tbody>
+        ${list.map(c=>`<tr>
+          <td>${c.periodoInicio.split('-').reverse().join('/')} — ${c.periodoFim.split('-').reverse().join('/')}</td>
+          <td class="num">${fmtR$(c.saldoSistema)}</td>
+          <td class="num">${fmtR$(c.saldoBanco)}</td>
+          <td class="num" style="${Math.abs(c.diferenca)>=0.01?'color:var(--red); font-weight:700;':''}">${fmtR$(c.diferenca)}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+// ===================== DRE =====================
+const NOMES_MESES_PT = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+
+function formatarMesAno(label){
+  if(!label) return '—';
+  const [a,m] = label.split('-').map(Number);
+  return `${NOMES_MESES_PT[m-1]}/${a}`;
+}
+
+// Os 6 meses de faturamento (Custos Fixos) agora têm cada um seu próprio
+// mês/ano de calendário, escolhido direto na tela de Custos Fixos.
+function labelsFaturamentoMeses(){
+  return state.custoFixo.faturamentoMesesLabels;
+}
+
+let dreMesIndex = null; // null = usa o mês mais recente com valor preenchido
+
+// Demonstrativo de Resultado. Receita Bruta vem do mês do calendário
+// escolhido (em Custos Fixos → "Faturamento dos últimos 6 meses"). CMV vem
+// das vendas importadas (cobre o período que foi importado, não
+// necessariamente o mesmo mês escolhido aqui — fique de olho nisso). As
+// despesas mostram tanto a média mensal de custo fixo quanto o que
+// realmente foi pago no mês escolhido, via Contas a Pagar.
+function renderDRE(){
+  const el = document.getElementById('panel-dre');
+  const cf = state.custoFixo;
+  const labels = labelsFaturamentoMeses();
+  const meses = cf.faturamentoMeses||[];
+  let idx = dreMesIndex;
+  if(idx===null){
+    const ultimoPreenchido = meses.map((v,i)=>({v,i})).filter(x=>x.v>0).slice(-1)[0];
+    idx = ultimoPreenchido ? ultimoPreenchido.i : 5;
+  }
+  const mesLabel = labels[idx];
+  const receitaBruta = meses[idx] || 0;
+  const pc = primeCostReal();
+  const impostosPct = simplesNacionalPct();
+  const impostos = receitaBruta*impostosPct;
+  const receitaLiquida = receitaBruta - impostos;
+  const cmv = pc ? pc.cmvTotal : 0;
+  const lucroBruto = receitaLiquida - cmv;
+  const totalFixo = totalCustosFixos();
+  const pagasNoMes = state.contasPagar.filter(c=>c.status==='Pago' && (c.dataPagamento||'').startsWith(mesLabel));
+  const despesasRealizadasNoMes = pagasNoMes.reduce((s,c)=>s+(c.valor||0),0);
+  const despesasOperacionais = totalFixo;
+  const resultado = lucroBruto - despesasOperacionais;
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>DRE — Demonstrativo de Resultado</h2>
+        <p>Escolha o mês (com base no que foi informado em Custos Fixos). CMV usa o período das vendas importadas — confira se bate com o mês escolhido.</p>
+      </div>
+    </div>
+    <div class="field-row" style="max-width:320px;">
+      <div class="field">
+        <label>Mês de referência</label>
+        <select id="dre_mes">
+          ${labels.map((l,i)=>`<option value="${i}" ${i===idx?'selected':''}>${formatarMesAno(l)}${meses[i]?'':' (sem faturamento informado)'}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    ${!pc ? `<div class="table-wrap" style="padding:20px; margin-top:10px; text-align:center;"><div class="muted" style="font-size:13px;">Importe vendas na aba Vendas pra ter CMV real aqui — por enquanto, CMV fica zerado.</div></div>` : ''}
+    <div class="calc-box" style="margin-top:14px;">
+      <div class="calc-row total"><span>Receita Bruta (${formatarMesAno(mesLabel)})</span><span class="num">${fmtR$(receitaBruta)}</span></div>
+      <div class="calc-row"><span>(–) Impostos (Simples Nacional, ${fmtPct(impostosPct)})</span><span class="num">${fmtR$(impostos)}</span></div>
+      <div class="calc-row total"><span>= Receita Líquida</span><span class="num">${fmtR$(receitaLiquida)}</span></div>
+      <div class="calc-row"><span>(–) CMV (custo dos insumos vendidos, período de vendas importado)</span><span class="num">${fmtR$(cmv)}</span></div>
+      <div class="calc-row total"><span>= Lucro Bruto</span><span class="num">${fmtR$(lucroBruto)}</span></div>
+      <div class="calc-row"><span>(–) Despesas operacionais (média mensal de custo fixo)</span><span class="num">${fmtR$(despesasOperacionais)}</span></div>
+      <div class="calc-row"><span>(informativo) Contas a Pagar realmente quitadas em ${formatarMesAno(mesLabel)}</span><span class="num">${fmtR$(despesasRealizadasNoMes)}</span></div>
+      <div class="calc-row total" style="font-size:16px; ${resultado<0?'color:var(--red);':'color:var(--green);'}"><span>= Resultado do período</span><span class="num">${fmtR$(resultado)}</span></div>
+    </div>
+  `;
+  document.getElementById('dre_mes').addEventListener('change', e=>{ dreMesIndex = parseInt(e.target.value,10); renderDRE(); });
+}
+
+
 // ===================== VÍNCULO COM O CONTROLE DE COMPRAS =====================
 // Tela de conferência usada durante a importação única do histórico (ver
 // importarHistoricoControleCompras, lá em cima, perto da inicialização do
@@ -4343,6 +6041,36 @@ function snapshotPrecosSugeridos(){
 function calcularPendencias(){
   const pend = [];
 
+  state.contasPagar.filter(c=>statusContaPagar(c)==='Atrasado').forEach(c=>{
+    pend.push({
+      titulo: `Conta a pagar atrasada: ${c.descricao}`,
+      detalhe: `Venceu em ${c.dataVencimento.split('-').reverse().join('/')} — ${fmtR$(c.valor)}.`,
+      acaoLabel: 'Ver',
+      onClick: ()=>{ document.querySelector('.tab-btn[data-tab="contaspagar"]').click(); }
+    });
+  });
+
+  state.contasReceber.filter(c=>statusContaReceber(c)==='Atrasado').forEach(c=>{
+    pend.push({
+      titulo: `Conta a receber atrasada: ${c.descricao}`,
+      detalhe: `Previsto para ${c.dataPrevista.split('-').reverse().join('/')} — ${fmtR$(c.valor)}.`,
+      acaoLabel: 'Ver',
+      onClick: ()=>{ document.querySelector('.tab-btn[data-tab="contasreceber"]').click(); }
+    });
+  });
+
+  const trintaDiasAtras = new Date(); trintaDiasAtras.setDate(trintaDiasAtras.getDate()-30);
+  const dataLimite = trintaDiasAtras.toISOString().slice(0,10);
+  state.compras.filter(c=>c.variacaoPct!=null && c.variacaoPct>=0.15 && c.data>=dataLimite).forEach(c=>{
+    const ins = getInsumo(c.insumoId);
+    pend.push({
+      titulo: `Alta de preço: ${ins?ins.nome:'insumo removido'}`,
+      detalhe: `Compra de ${c.data.split('-').reverse().join('/')} saiu ${fmtPct(c.variacaoPct)} mais cara que a compra anterior desse insumo.`,
+      acaoLabel: 'Ver compra',
+      onClick: ()=>{ document.querySelector('.tab-btn[data-tab="compras"]').click(); setTimeout(()=>openCompraForm(c.id), 50); }
+    });
+  });
+
   state.insumos.filter(i=>i.naoCadastrado).forEach(i=>{
     pend.push({
       titulo: i.nome,
@@ -4443,7 +6171,15 @@ function renderAll(){
   snapshotPrecosSugeridos();
   renderResumo();
   renderPendencias();
+  renderDashboardCompras();
   renderCompras();
+  renderListaCompras();
+  renderLerNota();
+  renderContasPagar();
+  renderContasReceber();
+  renderConciliacao();
+  renderResumoGastos();
+  renderDRE();
   renderInsumos();
   renderBases();
   renderProdutos();
