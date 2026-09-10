@@ -521,7 +521,7 @@ tbody tr:hover{background:var(--surface-2);}
           <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="nav-group-body">
-          <button class="tab-btn" data-tab="dashcompras">Dashboard de Compras</button>
+          <button class="tab-btn" data-tab="dashcompras">Resumo de Compras</button>
           <button class="tab-btn" data-tab="compras">Compras</button>
           <button class="tab-btn" data-tab="contaspagar">Contas a Pagar</button>
           <button class="tab-btn" data-tab="contasreceber">Contas a Receber</button>
@@ -792,10 +792,15 @@ function migrateState(s){
   if(!s.compras) s.compras = []; // histórico de compras nativo do Painel (Etapa 1 da integração financeira)
   if(!s.fornecedores) s.fornecedores = []; // {id, nome, contato, formaPagamentoPadrao}
   if(!s.contasPagar) s.contasPagar = []; // {id, descricao, categoria, valor, dataEmissao, dataVencimento, dataPagamento, status, formaPagamento, fornecedorId, parcela, totalParcelas, origem, origemId}
+  if(!s.categoriasContaPagar) s.categoriasContaPagar = ['Compra de insumo','Custo fixo','Imposto','Outro'];
+  (s.contasPagar||[]).forEach(c=>{
+    if(!c.categoria || !s.categoriasContaPagar.includes(c.categoria)) s.categoriasContaPagar.push(c.categoria||'Outro');
+  });
   if(!s.contasReceber) s.contasReceber = []; // {id, descricao, valor, dataVenda, dataPrevista, dataRecebimento, status, canalId}
   if(!s.conciliacoes) s.conciliacoes = []; // {id, periodoInicio, periodoFim, saldoBancoInformado, criadoEm}
   if(!s.custoFixo) s.custoFixo = {};
   const cf = s.custoFixo;
+  if(!cf.mesReferenciaLabel) cf.mesReferenciaLabel = new Date().toISOString().slice(0,7); // 'YYYY-MM' do "Mês 6 (mais recente)"
   if(!cf.pessoal){
     cf.pessoal = cf.pessoalMedio ? [{id:uid('cl'), nome:'Salários', valor:cf.pessoalMedio}] : [];
   }
@@ -1528,9 +1533,63 @@ async function init(){
 init();
 
 // ===================== COMPRAS TAB (nativo) =====================
-let comprasFilter = '';
+const METODOS_PAGAMENTO = ['Dinheiro','PIX','Cartão de Crédito','Cartão de Débito','Boleto','Transferência','Outro'];
 
-// ===================== DASHBOARD DE COMPRAS =====================
+let comprasFilter = '';
+let comprasFiltroInicio = '';
+let comprasFiltroFim = '';
+let comprasFiltroFornecedor = 'todos';
+let comprasFiltroMetodo = 'todos';
+
+function renderCompras(){
+  const el = document.getElementById('panel-compras');
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Compras</h2>
+        <p>Registre aqui as compras de insumos — o custo de cada insumo é atualizado sozinho pela compra mais recente registrada.</p>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-ghost" id="btnGerenciarFornecedores">⚙ Fornecedores</button>
+        <button class="btn btn-primary" id="btnAddCompra">+ Registrar compra</button>
+      </div>
+    </div>
+    <div class="field-row" style="grid-template-columns:2fr 1fr 1fr; margin-bottom:10px;">
+      <div class="field">
+        <label>Buscar por insumo</label>
+        <input id="compraSearch" placeholder="Buscar por insumo..." value="${esc(comprasFilter)}">
+      </div>
+      <div class="field">
+        <label>Data — início</label>
+        <input id="compraFiltroInicio" type="date" value="${comprasFiltroInicio}">
+      </div>
+      <div class="field">
+        <label>Data — fim</label>
+        <input id="compraFiltroFim" type="date" value="${comprasFiltroFim}">
+      </div>
+    </div>
+    <div class="field-row" style="margin-bottom:14px;">
+      ${filtroSelectHtml('compraFiltroFornSelect', 'Fornecedor', comprasFiltroFornecedor, [
+        {value:'todos', label:'Todos'},
+        {value:'sem', label:'Sem fornecedor'},
+        ...state.fornecedores.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(f=>({value:f.id, label:f.nome})),
+      ])}
+      ${filtroSelectHtml('compraFiltroMetodoSelect', 'Método de pagamento', comprasFiltroMetodo, [
+        {value:'todos', label:'Todos'},
+        ...METODOS_PAGAMENTO.map(m=>({value:m, label:m})),
+      ])}
+    </div>
+    <div class="table-wrap"><div id="compraTableWrap"></div></div>
+  `;
+  document.getElementById('btnAddCompra').addEventListener('click', ()=>openCompraForm());
+  document.getElementById('btnGerenciarFornecedores').addEventListener('click', ()=>openFornecedoresManager());
+  document.getElementById('compraSearch').addEventListener('input', e=>{ comprasFilter=e.target.value; renderCompraTable(); });
+  document.getElementById('compraFiltroInicio').addEventListener('change', e=>{ comprasFiltroInicio=e.target.value; renderCompraTable(); });
+  document.getElementById('compraFiltroFim').addEventListener('change', e=>{ comprasFiltroFim=e.target.value; renderCompraTable(); });
+  wireFiltroSelect('compraFiltroFornSelect', v=>{ comprasFiltroFornecedor=v; renderCompraTable(); });
+  wireFiltroSelect('compraFiltroMetodoSelect', v=>{ comprasFiltroMetodo=v; renderCompraTable(); });
+  renderCompraTable();
+}
 let dashCompraInicio = '';
 let dashCompraFim = '';
 let dashCompraCategoria = 'todos';
@@ -1603,7 +1662,7 @@ function renderDashboardCompras(){
   el.innerHTML = `
     <div class="section-head">
       <div>
-        <h2>Dashboard de Compras</h2>
+        <h2>Resumo de Compras</h2>
         <p>Onde o dinheiro de insumo está indo — filtre por período e categoria pra decidir onde vale buscar alternativa.</p>
       </div>
     </div>
@@ -1698,33 +1757,6 @@ function curvaABCTable(itens){
   `;
 }
 
-function renderCompras(){
-  const el = document.getElementById('panel-compras');
-  el.innerHTML = `
-    <div class="section-head">
-      <div>
-        <h2>Compras</h2>
-        <p>Registre aqui as compras de insumos — o custo de cada insumo é atualizado sozinho pela compra mais recente registrada.</p>
-      </div>
-      <div style="display:flex; gap:8px;">
-        <button class="btn btn-ghost" id="btnGerenciarFornecedores">⚙ Fornecedores</button>
-        <button class="btn btn-primary" id="btnAddCompra">+ Registrar compra</button>
-      </div>
-    </div>
-    <div class="field-row" style="margin-bottom:14px;">
-      <div class="field" style="grid-column:1/-1;">
-        <label>Buscar por insumo</label>
-        <input id="compraSearch" placeholder="Buscar por insumo..." value="${esc(comprasFilter)}">
-      </div>
-    </div>
-    <div class="table-wrap"><div id="compraTableWrap"></div></div>
-  `;
-  document.getElementById('btnAddCompra').addEventListener('click', ()=>openCompraForm());
-  document.getElementById('btnGerenciarFornecedores').addEventListener('click', ()=>openFornecedoresManager());
-  document.getElementById('compraSearch').addEventListener('input', e=>{ comprasFilter=e.target.value; renderCompraTable(); });
-  renderCompraTable();
-}
-
 function renderCompraTable(){
   const wrap = document.getElementById('compraTableWrap');
   let list = state.compras.slice();
@@ -1732,9 +1764,14 @@ function renderCompraTable(){
     const q = comprasFilter.trim().toUpperCase();
     list = list.filter(c=>{ const ins = getInsumo(c.insumoId); return ins && ins.nome.toUpperCase().includes(q); });
   }
+  if(comprasFiltroInicio) list = list.filter(c=>c.data>=comprasFiltroInicio);
+  if(comprasFiltroFim) list = list.filter(c=>c.data<=comprasFiltroFim);
+  if(comprasFiltroFornecedor==='sem') list = list.filter(c=>!c.fornecedorId);
+  else if(comprasFiltroFornecedor!=='todos') list = list.filter(c=>c.fornecedorId===comprasFiltroFornecedor);
+  if(comprasFiltroMetodo!=='todos') list = list.filter(c=>c.metodoPagamento===comprasFiltroMetodo);
   list.sort((a,b)=>(b.data||'').localeCompare(a.data||''));
   if(list.length===0){
-    wrap.innerHTML = emptyStateHtml('Nenhuma compra registrada', 'Registre a primeira compra, ou importe o histórico do Controle de Compras na aba Insumos.');
+    wrap.innerHTML = emptyStateHtml('Nenhuma compra encontrada', 'Ajuste os filtros, registre a primeira compra, ou importe o histórico do Controle de Compras na aba Insumos.');
     return;
   }
   const totalPeriodo = list.reduce((s,c)=>s+(c.valorPago||0),0);
@@ -1743,7 +1780,7 @@ function renderCompraTable(){
       ${list.length} compra(s) nesta lista · total: <b style="color:var(--ink);">${fmtR$(totalPeriodo)}</b>
     </div>
     <table>
-      <thead><tr><th>Data</th><th>Insumo</th><th>Fornecedor</th><th>Quantidade</th><th>Valor pago</th><th></th></tr></thead>
+      <thead><tr><th>Data</th><th>Insumo</th><th>Fornecedor</th><th>Método</th><th>Quantidade</th><th>Valor pago</th><th></th></tr></thead>
       <tbody>
         ${list.map(c=>{
           const ins = getInsumo(c.insumoId);
@@ -1753,6 +1790,7 @@ function renderCompraTable(){
             <td>${c.data ? c.data.split('-').reverse().join('/') : '—'}</td>
             <td>${ins?esc(ins.nome):'<span class="muted">(insumo removido)</span>'}${c.importadoDeId?' <span class="tag" style="background:var(--surface-2); color:var(--ink-soft); font-size:10px;">importada</span>':''}${alerta?` <span class="tag" style="background:var(--amber-soft); color:var(--amber-dark, #92620a);" title="Subiu ${fmtPct(c.variacaoPct)} em relação à compra anterior">⚠ +${fmtPct(c.variacaoPct)}</span>`:''}</td>
             <td>${forn?esc(forn.nome):'<span class="muted">—</span>'}</td>
+            <td>${esc(c.metodoPagamento||'—')}</td>
             <td class="num">${fmtNum(c.quantidade)} ${esc(c.unidQuantoVem||'')}</td>
             <td class="num">${fmtR$(c.valorPago)}</td>
             ${acoesLinhaHtml(c.id, [
@@ -1835,6 +1873,12 @@ function openCompraForm(id){
             <option value="aprazo" ${compra&&compra.formaPagamento==='aprazo'?'selected':''}>A prazo (gera parcela em Contas a Pagar)</option>
           </select>
         </div>
+        <div class="field">
+          <label>Método de pagamento</label>
+          <select id="f_metodoPagamento">
+            ${METODOS_PAGAMENTO.map(m=>`<option value="${esc(m)}" ${compra&&compra.metodoPagamento===m?'selected':(!compra&&m==='PIX'?'selected':'')}>${esc(m)}</option>`).join('')}
+          </select>
+        </div>
       </div>
       <div id="camposPrazo" style="display:none;">
         <div class="field-row">
@@ -1889,6 +1933,7 @@ function openCompraForm(id){
     const valorPago = parseFloat(document.getElementById('f_valor').value)||0;
     const fornecedorId = document.getElementById('f_fornecedor').value || null;
     const formaPagamento = document.getElementById('f_formaPagamento').value;
+    const metodoPagamento = document.getElementById('f_metodoPagamento').value;
     const totalParcelas = Math.max(1, parseInt(document.getElementById('f_parcelas').value,10)||1);
     const primeiroVencimento = document.getElementById('f_vencimento').value || data;
     if(!insumoId){ toast('Selecione um insumo'); return; }
@@ -1900,15 +1945,16 @@ function openCompraForm(id){
     if(isEdit){
       compra.insumoId=insumoId; compra.data=data; compra.quantidade=quantidade; compra.valorPago=valorPago;
       compra.unidQuantoVem=ins.unidQuantoVem; compra.fornecedorId=fornecedorId; compra.formaPagamento=formaPagamento;
+      compra.metodoPagamento=metodoPagamento;
       compra.totalParcelas=totalParcelas; compra.primeiroVencimento=primeiroVencimento; compra.variacaoPct=variacaoPct;
       // Contas a pagar antigas dessa compra são refeitas do zero, pra refletir a edição.
       removerContasPagarDaOrigem('compra', compraId);
     }else{
       compraId = uid('compra');
       state.compras.push({id:compraId, insumoId, data, quantidade, valorPago, unidQuantoVem: ins.unidQuantoVem,
-        fornecedorId, formaPagamento, totalParcelas, primeiroVencimento, variacaoPct});
+        fornecedorId, formaPagamento, metodoPagamento, totalParcelas, primeiroVencimento, variacaoPct});
     }
-    gerarContasPagarDaCompra(compraId, valorPago, data, fornecedorId, formaPagamento, totalParcelas, primeiroVencimento, ins.nome);
+    gerarContasPagarDaCompra(compraId, valorPago, data, fornecedorId, formaPagamento, metodoPagamento, totalParcelas, primeiroVencimento, ins.nome);
     atualizarCustoPelaUltimaCompra(insumoId);
     scheduleSave();
     closeModal();
@@ -3012,6 +3058,13 @@ function renderCustoFixo(){
     <div class="table-wrap" style="padding:20px 22px;">
       <div class="subhead" style="margin-bottom:6px;">Faturamento dos últimos 6 meses</div>
       <div class="field-help" style="margin-bottom:10px;">Informe o que faturou em cada mês — a média é calculada automaticamente só com os meses preenchidos.</div>
+      <div class="field-row" style="grid-template-columns:1fr; margin-bottom:10px;">
+        <div class="field">
+          <label>A que mês do calendário corresponde o "Mês 6 (mais recente)" acima?</label>
+          <input id="cf_mesReferencia" type="month" value="${cf.mesReferenciaLabel||new Date().toISOString().slice(0,7)}">
+          <div class="field-help">Isso é o que permite o DRE mostrar o mês certo (ex: "Setembro/2026") em vez de só "o último mês informado".</div>
+        </div>
+      </div>
       <div class="field-row" style="grid-template-columns:repeat(3,1fr); gap:10px;">
         ${meses.map((v,i)=>`<div class="field"><label>${nomesMeses[i]}</label><input class="cf-mes" data-idx="${i}" type="number" step="0.01" value="${v||''}" placeholder="R$"></div>`).join('')}
       </div>
@@ -3368,6 +3421,7 @@ function renderCustoFixo(){
   document.getElementById('cfSave').addEventListener('click', ()=>{
     cf.faturamentoMeses = currentMeses();
     cf.faturamentoMedio = mediaFaturamento(cf.faturamentoMeses);
+    cf.mesReferenciaLabel = document.getElementById('cf_mesReferencia').value || cf.mesReferenciaLabel;
     cf.diasTrabalhoMes = parseFloat(document.getElementById('cf_dias').value)||26;
     syncVariaveisFromDom();
     CUSTO_FIXO_CATEGORIAS.forEach(cat=>{
@@ -4221,12 +4275,12 @@ function removerContasPagarDaOrigem(origem, origemId){
   state.contasPagar = state.contasPagar.filter(c=>!(c.origem===origem && c.origemId===origemId));
 }
 
-function gerarContasPagarDaCompra(compraId, valorPago, data, fornecedorId, formaPagamento, totalParcelas, primeiroVencimento, nomeInsumo){
+function gerarContasPagarDaCompra(compraId, valorPago, data, fornecedorId, formaPagamento, metodoPagamento, totalParcelas, primeiroVencimento, nomeInsumo){
   if(formaPagamento==='avista'){
     state.contasPagar.push({
       id:uid('cp'), descricao:`Compra: ${nomeInsumo}`, categoria:'Compra de insumo', valor:valorPago,
       dataEmissao:data, dataVencimento:data, dataPagamento:data, status:'Pago',
-      formaPagamento:'avista', fornecedorId, parcela:1, totalParcelas:1, origem:'compra', origemId:compraId,
+      formaPagamento:'avista', metodoPagamento, fornecedorId, parcela:1, totalParcelas:1, origem:'compra', origemId:compraId,
     });
   }else{
     const valorParcela = Math.round((valorPago/totalParcelas)*100)/100;
@@ -4236,10 +4290,79 @@ function gerarContasPagarDaCompra(compraId, valorPago, data, fornecedorId, forma
       state.contasPagar.push({
         id:uid('cp'), descricao:`Compra: ${nomeInsumo}${totalParcelas>1?` (${i+1}/${totalParcelas})`:''}`, categoria:'Compra de insumo', valor:valorParcela,
         dataEmissao:data, dataVencimento:venc.toISOString().slice(0,10), dataPagamento:null, status:'Pendente',
-        formaPagamento:'aprazo', fornecedorId, parcela:i+1, totalParcelas, origem:'compra', origemId:compraId,
+        formaPagamento:'aprazo', metodoPagamento, fornecedorId, parcela:i+1, totalParcelas, origem:'compra', origemId:compraId,
       });
     }
   }
+}
+
+function openCategoriasContaPagarForm(){
+  let categorias = state.categoriasContaPagar.slice();
+  function bodyHtml(){
+    return categorias.map((c,idx)=>`
+      <div class="cost-line" data-idx="${idx}" style="grid-template-columns:1fr auto;">
+        <input class="cat-nome-input" value="${esc(c)}">
+        <button class="remove-item-btn del-cat" title="Remover">✕</button>
+      </div>
+    `).join('') || `<div class="muted" style="font-size:12.5px; padding:6px 0;">Nenhuma categoria ainda.</div>`;
+  }
+  openModal(`
+    <div class="modal-head"><h3>Categorias de Contas a Pagar</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-body">
+      <div class="field-help" style="margin-bottom:12px;">Organize os lançamentos do jeito que fizer sentido (ex: Custo fixo, Imposto, Manutenção...).</div>
+      <div id="catLinesCP">${bodyHtml()}</div>
+      <button class="btn btn-ghost btn-sm" id="addCatCP" style="margin-top:8px;">+ Nova categoria</button>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="mCancel">Cancelar</button>
+      <button class="btn btn-primary" id="mSave">Salvar</button>
+    </div>
+  `);
+  function rerenderLines(){
+    document.getElementById('catLinesCP').innerHTML = bodyHtml();
+    wireLines();
+  }
+  function wireLines(){
+    document.querySelectorAll('#catLinesCP .cat-nome-input').forEach(inp=>{
+      inp.addEventListener('input', e=>{
+        const idx = +e.target.closest('.cost-line').dataset.idx;
+        categorias[idx] = e.target.value;
+      });
+    });
+    document.querySelectorAll('#catLinesCP .del-cat').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const idx = +btn.closest('.cost-line').dataset.idx;
+        categorias.splice(idx,1);
+        rerenderLines();
+      });
+    });
+  }
+  wireLines();
+  document.getElementById('addCatCP').addEventListener('click', ()=>{
+    categorias.push('');
+    rerenderLines();
+  });
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mCancel').addEventListener('click', closeModal);
+  document.getElementById('mSave').addEventListener('click', async ()=>{
+    let novasCategorias = categorias.map(c=>c.trim()).filter(c=>c);
+    if(!novasCategorias.includes('Outro')) novasCategorias.push('Outro');
+    const removidas = state.categoriasContaPagar.filter(c=>!novasCategorias.includes(c));
+    if(removidas.length>0){
+      const afetados = state.contasPagar.filter(c=>removidas.includes(c.categoria)).length;
+      if(afetados>0){
+        const ok = await confirmDialog(`${afetados} lançamento(s) usam uma categoria que você removeu (${removidas.join(', ')}). Serão movidos para "Outro". Continuar?`, 'Remover categoria');
+        if(!ok) return;
+        state.contasPagar.forEach(c=>{ if(removidas.includes(c.categoria)) c.categoria = 'Outro'; });
+      }
+    }
+    state.categoriasContaPagar = novasCategorias;
+    if(contasPagarFiltroCategoria!=='todos' && !novasCategorias.includes(contasPagarFiltroCategoria)) contasPagarFiltroCategoria = 'todos';
+    scheduleSave();
+    closeModal();
+    renderAll();
+    toast('Categorias atualizadas');
+  });
 }
 
 function marcarContaPagarComoPaga(id){
@@ -4259,17 +4382,20 @@ function statusContaPagar(c){
 
 let contasPagarFiltroStatus = 'todos';
 let contasPagarFiltroCategoria = 'todos';
+let contasPagarFiltroMetodo = 'todos';
 
 function renderContasPagar(){
   const el = document.getElementById('panel-contaspagar');
-  const categorias = Array.from(new Set(state.contasPagar.map(c=>c.categoria))).sort();
   el.innerHTML = `
     <div class="section-head">
       <div>
         <h2>Contas a Pagar</h2>
         <p>Compras a prazo, custos fixos e lançamentos avulsos — tudo que sai do caixa.</p>
       </div>
-      <button class="btn btn-primary" id="btnAddContaPagar">+ Novo lançamento</button>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-ghost" id="btnGerenciarCategoriasCP">⚙ Categorias</button>
+        <button class="btn btn-primary" id="btnAddContaPagar">+ Novo lançamento</button>
+      </div>
     </div>
     <div class="field-row" style="margin-bottom:14px;">
       ${filtroSelectHtml('cpStatusSelect', 'Status', contasPagarFiltroStatus, [
@@ -4280,14 +4406,20 @@ function renderContasPagar(){
       ])}
       ${filtroSelectHtml('cpCategoriaSelect', 'Categoria', contasPagarFiltroCategoria, [
         {value:'todos', label:'Todas'},
-        ...categorias.map(c=>({value:c, label:c})),
+        ...state.categoriasContaPagar.map(c=>({value:c, label:c})),
+      ])}
+      ${filtroSelectHtml('cpMetodoSelect', 'Método de pagamento', contasPagarFiltroMetodo, [
+        {value:'todos', label:'Todos'},
+        ...METODOS_PAGAMENTO.map(m=>({value:m, label:m})),
       ])}
     </div>
     <div class="table-wrap"><div id="contaPagarTableWrap"></div></div>
   `;
   document.getElementById('btnAddContaPagar').addEventListener('click', ()=>openContaPagarForm());
+  document.getElementById('btnGerenciarCategoriasCP').addEventListener('click', ()=>openCategoriasContaPagarForm());
   wireFiltroSelect('cpStatusSelect', v=>{ contasPagarFiltroStatus=v; renderContaPagarTable(); });
   wireFiltroSelect('cpCategoriaSelect', v=>{ contasPagarFiltroCategoria=v; renderContaPagarTable(); });
+  wireFiltroSelect('cpMetodoSelect', v=>{ contasPagarFiltroMetodo=v; renderContaPagarTable(); });
   renderContaPagarTable();
 }
 
@@ -4296,6 +4428,7 @@ function renderContaPagarTable(){
   let list = state.contasPagar.slice();
   if(contasPagarFiltroStatus!=='todos') list = list.filter(c=>statusContaPagar(c)===contasPagarFiltroStatus);
   if(contasPagarFiltroCategoria!=='todos') list = list.filter(c=>c.categoria===contasPagarFiltroCategoria);
+  if(contasPagarFiltroMetodo!=='todos') list = list.filter(c=>c.metodoPagamento===contasPagarFiltroMetodo);
   list.sort((a,b)=>(a.dataVencimento||'').localeCompare(b.dataVencimento||''));
   if(list.length===0){
     wrap.innerHTML = emptyStateHtml('Nenhum lançamento encontrado', 'Registre uma compra a prazo ou crie um lançamento avulso.');
@@ -4307,7 +4440,7 @@ function renderContaPagarTable(){
       ${list.length} lançamento(s) · em aberto nesta lista: <b style="color:var(--ink);">${fmtR$(totalPendente)}</b>
     </div>
     <table>
-      <thead><tr><th>Vencimento</th><th>Descrição</th><th>Categoria</th><th>Fornecedor</th><th>Valor</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Vencimento</th><th>Descrição</th><th>Categoria</th><th>Fornecedor</th><th>Método</th><th>Valor</th><th>Status</th><th></th></tr></thead>
       <tbody>
         ${list.map(c=>{
           const st = statusContaPagar(c);
@@ -4318,6 +4451,7 @@ function renderContaPagarTable(){
             <td>${esc(c.descricao)}</td>
             <td>${esc(c.categoria)}</td>
             <td>${forn?esc(forn.nome):'<span class="muted">—</span>'}</td>
+            <td>${esc(c.metodoPagamento||'—')}</td>
             <td class="num">${fmtR$(c.valor)}</td>
             <td><span class="tag ${corSt}">${st}</span></td>
             ${acoesLinhaHtml(c.id, st!=='Pago' ? [
@@ -4357,7 +4491,9 @@ function openContaPagarForm(id){
       <div class="field-row">
         <div class="field">
           <label>Categoria</label>
-          <input id="f_categoria" value="${esc(conta?conta.categoria:'Outro')}" placeholder="Ex: Custo fixo">
+          <select id="f_categoria">
+            ${state.categoriasContaPagar.map(c=>`<option value="${esc(c)}" ${conta&&conta.categoria===c?'selected':''}>${esc(c)}</option>`).join('')}
+          </select>
         </div>
         <div class="field">
           <label>Fornecedor</label>
@@ -4378,7 +4514,13 @@ function openContaPagarForm(id){
         </div>
       </div>
       <div class="field-row">
-        <div class="field" style="grid-column:1/-1;">
+        <div class="field">
+          <label>Método de pagamento</label>
+          <select id="f_metodoPagamento">
+            ${METODOS_PAGAMENTO.map(m=>`<option value="${esc(m)}" ${conta&&conta.metodoPagamento===m?'selected':''}>${esc(m)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field" style="justify-content:flex-end;">
           <label><input type="checkbox" id="f_pago" ${conta&&conta.status==='Pago'?'checked':''} style="width:auto; margin-right:6px;">Já foi pago</label>
         </div>
       </div>
@@ -4394,21 +4536,22 @@ function openContaPagarForm(id){
   if(isEdit) document.getElementById('mDelete').addEventListener('click', ()=>{ closeModal(); deleteContaPagar(id); });
   document.getElementById('mSave').addEventListener('click', ()=>{
     const descricao = document.getElementById('f_descricao').value.trim();
-    const categoria = document.getElementById('f_categoria').value.trim() || 'Outro';
+    const categoria = document.getElementById('f_categoria').value;
     const fornecedorId = document.getElementById('f_fornecedor').value || null;
     const valor = parseFloat(document.getElementById('f_valor').value)||0;
     const dataVencimento = document.getElementById('f_vencimento').value;
+    const metodoPagamento = document.getElementById('f_metodoPagamento').value;
     const pago = document.getElementById('f_pago').checked;
     if(!descricao){ toast('Informe a descrição'); return; }
     if(valor<=0){ toast('Informe o valor'); return; }
     if(!dataVencimento){ toast('Informe o vencimento'); return; }
     if(isEdit){
       conta.descricao=descricao; conta.categoria=categoria; conta.fornecedorId=fornecedorId; conta.valor=valor;
-      conta.dataVencimento=dataVencimento; conta.status = pago?'Pago':'Pendente';
+      conta.dataVencimento=dataVencimento; conta.metodoPagamento=metodoPagamento; conta.status = pago?'Pago':'Pendente';
       conta.dataPagamento = pago ? (conta.dataPagamento||todayISO()) : null;
     }else{
       state.contasPagar.push({
-        id:uid('cp'), descricao, categoria, valor, dataEmissao:todayISO(), dataVencimento,
+        id:uid('cp'), descricao, categoria, valor, dataEmissao:todayISO(), dataVencimento, metodoPagamento,
         dataPagamento: pago?todayISO():null, status: pago?'Pago':'Pendente',
         formaPagamento:'manual', fornecedorId, parcela:1, totalParcelas:1, origem:'manual', origemId:null,
       });
@@ -4483,7 +4626,7 @@ function renderContaReceberTable(){
       ${list.length} lançamento(s) · a receber nesta lista: <b style="color:var(--ink);">${fmtR$(totalPrevisto)}</b>
     </div>
     <table>
-      <thead><tr><th>Previsão</th><th>Descrição</th><th>Canal</th><th>Valor</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Previsão</th><th>Descrição</th><th>Canal</th><th>Método</th><th>Valor</th><th>Status</th><th></th></tr></thead>
       <tbody>
         ${list.map(c=>{
           const st = statusContaReceber(c);
@@ -4493,6 +4636,7 @@ function renderContaReceberTable(){
             <td>${c.dataPrevista?c.dataPrevista.split('-').reverse().join('/'):'—'}</td>
             <td>${esc(c.descricao)}</td>
             <td>${canal?esc(canal.nome):'<span class="muted">—</span>'}</td>
+            <td>${esc(c.metodoPagamento||'—')}</td>
             <td class="num">${fmtR$(c.valor)}</td>
             <td><span class="tag ${corSt}">${st}</span></td>
             ${acoesLinhaHtml(c.id, st!=='Recebido' ? [
@@ -4552,7 +4696,15 @@ function openContaReceberForm(id){
           <label>Data prevista de recebimento</label>
           <input id="f_dataPrevista" type="date" value="${conta?conta.dataPrevista:todayISO()}">
         </div>
-        <div class="field" style="justify-content:flex-end;">
+        <div class="field">
+          <label>Método de pagamento</label>
+          <select id="f_metodoPagamento">
+            ${METODOS_PAGAMENTO.map(m=>`<option value="${esc(m)}" ${conta&&conta.metodoPagamento===m?'selected':''}>${esc(m)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
           <label><input type="checkbox" id="f_recebido" ${conta&&conta.status==='Recebido'?'checked':''} style="width:auto; margin-right:6px;">Já recebido</label>
         </div>
       </div>
@@ -4571,16 +4723,18 @@ function openContaReceberForm(id){
     const canalId = document.getElementById('f_canal').value || null;
     const valor = parseFloat(document.getElementById('f_valor').value)||0;
     const dataPrevista = document.getElementById('f_dataPrevista').value;
+    const metodoPagamento = document.getElementById('f_metodoPagamento').value;
     const recebido = document.getElementById('f_recebido').checked;
     if(!descricao){ toast('Informe a descrição'); return; }
     if(valor<=0){ toast('Informe o valor'); return; }
     if(!dataPrevista){ toast('Informe a data prevista'); return; }
     if(isEdit){
       conta.descricao=descricao; conta.canalId=canalId; conta.valor=valor; conta.dataPrevista=dataPrevista;
+      conta.metodoPagamento=metodoPagamento;
       conta.status = recebido?'Recebido':'Previsto';
       conta.dataRecebimento = recebido?(conta.dataRecebimento||todayISO()):null;
     }else{
-      state.contasReceber.push({id:uid('cr'), descricao, canalId, valor, dataVenda:todayISO(), dataPrevista,
+      state.contasReceber.push({id:uid('cr'), descricao, canalId, valor, dataVenda:todayISO(), dataPrevista, metodoPagamento,
         dataRecebimento: recebido?todayISO():null, status: recebido?'Recebido':'Previsto'});
     }
     scheduleSave();
@@ -4652,6 +4806,15 @@ function calcularConciliacao(){
   const saldoSistema = totalEntradas - totalSaidas;
   const diferenca = saldoBanco - saldoSistema;
   const divergente = Math.abs(diferenca) >= 0.01;
+
+  // Detalhamento por método de pagamento — ajuda a bater contra pedaços
+  // específicos do extrato (ex: só os PIX, só o cartão), em vez de só o total.
+  const porMetodo = {};
+  METODOS_PAGAMENTO.forEach(m=>{ porMetodo[m] = {entradas:0, saidas:0}; });
+  pagas.forEach(c=>{ const m=c.metodoPagamento||'Outro'; if(!porMetodo[m]) porMetodo[m]={entradas:0,saidas:0}; porMetodo[m].saidas += c.valor||0; });
+  recebidas.forEach(c=>{ const m=c.metodoPagamento||'Outro'; if(!porMetodo[m]) porMetodo[m]={entradas:0,saidas:0}; porMetodo[m].entradas += c.valor||0; });
+  const linhasMetodo = Object.entries(porMetodo).filter(([,v])=>v.entradas>0||v.saidas>0);
+
   document.getElementById('conciliacaoResultado').innerHTML = `
     <div class="calc-box">
       <div class="calc-row"><span>Total de entradas recebidas no período (Contas a Receber)</span><span class="num">${fmtR$(totalEntradas)}</span></div>
@@ -4660,6 +4823,22 @@ function calcularConciliacao(){
       <div class="calc-row"><span>Saldo informado do banco/caixa</span><span class="num">${fmtR$(saldoBanco)}</span></div>
       <div class="calc-row total" style="${divergente?'color:var(--red);':'color:var(--green);'}"><span>${divergente?'⚠ Diferença encontrada':'✅ Bate certinho'}</span><span class="num">${fmtR$(diferenca)}</span></div>
     </div>
+    ${linhasMetodo.length?`
+    <div class="subhead" style="margin-top:16px; margin-bottom:8px;">Detalhamento por método de pagamento</div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Método</th><th>Entradas</th><th>Saídas</th><th>Líquido</th></tr></thead>
+        <tbody>
+          ${linhasMetodo.map(([m,v])=>`<tr>
+            <td>${esc(m)}</td>
+            <td class="num">${fmtR$(v.entradas)}</td>
+            <td class="num">${fmtR$(v.saidas)}</td>
+            <td class="num">${fmtR$(v.entradas-v.saidas)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+    `:''}
   `;
   state.conciliacoes.push({id:uid('conc'), periodoInicio:inicio, periodoFim:fim, saldoSistema, saldoBanco, diferenca, criadoEm:new Date().toISOString()});
   scheduleSave();
@@ -4690,44 +4869,90 @@ function renderConciliacaoHistorico(){
 }
 
 // ===================== DRE =====================
-// Demonstrativo de Resultado, montado a partir do que o app já calcula:
-// vendas importadas (Receita/CMV real), custo fixo, e Simples Nacional.
-// Reflete o último mês informado em Custos Fixos (mesma referência que o
-// Resumo já usa) — não é um recorte por data exata ainda.
+const NOMES_MESES_PT = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+
+function formatarMesAno(label){
+  if(!label) return '—';
+  const [a,m] = label.split('-').map(Number);
+  return `${NOMES_MESES_PT[m-1]}/${a}`;
+}
+
+// Os 6 meses de faturamento (Custos Fixos) não tinham, até agora, um mês de
+// calendário associado — eram só "Mês 1 (mais antigo)"..."Mês 6 (mais
+// recente)". Isso calcula qual mês real (YYYY-MM) cada posição representa,
+// a partir do único campo que o usuário informa (o mês do "Mês 6").
+function labelsFaturamentoMeses(){
+  const cf = state.custoFixo;
+  const ref = cf.mesReferenciaLabel || new Date().toISOString().slice(0,7);
+  const [anoBase, mesBase] = ref.split('-').map(Number);
+  const labels = [];
+  for(let i=5;i>=0;i--){
+    let m = mesBase-i, a = anoBase;
+    while(m<=0){ m+=12; a-=1; }
+    labels.push(`${a}-${String(m).padStart(2,'0')}`);
+  }
+  return labels; // 6 rótulos, do mais antigo pro mais recente — mesma ordem de cf.faturamentoMeses
+}
+
+let dreMesIndex = null; // null = usa o mês mais recente com valor preenchido
+
+// Demonstrativo de Resultado. Receita Bruta vem do mês do calendário
+// escolhido (em Custos Fixos → "Faturamento dos últimos 6 meses"). CMV vem
+// das vendas importadas (cobre o período que foi importado, não
+// necessariamente o mesmo mês escolhido aqui — fique de olho nisso). As
+// despesas mostram tanto a média mensal de custo fixo quanto o que
+// realmente foi pago no mês escolhido, via Contas a Pagar.
 function renderDRE(){
   const el = document.getElementById('panel-dre');
   const cf = state.custoFixo;
+  const labels = labelsFaturamentoMeses();
+  const meses = cf.faturamentoMeses||[];
+  let idx = dreMesIndex;
+  if(idx===null){
+    const ultimoPreenchido = meses.map((v,i)=>({v,i})).filter(x=>x.v>0).slice(-1)[0];
+    idx = ultimoPreenchido ? ultimoPreenchido.i : 5;
+  }
+  const mesLabel = labels[idx];
+  const receitaBruta = meses[idx] || 0;
   const pc = primeCostReal();
-  const fatUltimoMes = (cf.faturamentoMeses||[]).filter(v=>v>0).slice(-1)[0] || 0;
-  const receitaBruta = pc ? pc.faturamentoTotal : fatUltimoMes;
   const impostosPct = simplesNacionalPct();
   const impostos = receitaBruta*impostosPct;
   const receitaLiquida = receitaBruta - impostos;
   const cmv = pc ? pc.cmvTotal : 0;
   const lucroBruto = receitaLiquida - cmv;
   const totalFixo = totalCustosFixos();
-  const despesasAvulsas = state.contasPagar.filter(c=>c.status==='Pago' && c.categoria!=='Compra de insumo').reduce((s,c)=>s+(c.valor||0),0);
+  const pagasNoMes = state.contasPagar.filter(c=>c.status==='Pago' && (c.dataPagamento||'').startsWith(mesLabel));
+  const despesasRealizadasNoMes = pagasNoMes.reduce((s,c)=>s+(c.valor||0),0);
   const despesasOperacionais = totalFixo;
   const resultado = lucroBruto - despesasOperacionais;
   el.innerHTML = `
     <div class="section-head">
       <div>
         <h2>DRE — Demonstrativo de Resultado</h2>
-        <p>Baseado no último mês informado em Custos Fixos e no período de vendas importado — não é um recorte por data exata ainda.</p>
+        <p>Escolha o mês (com base no que foi informado em Custos Fixos). CMV usa o período das vendas importadas — confira se bate com o mês escolhido.</p>
       </div>
     </div>
-    ${!pc ? `<div class="table-wrap" style="padding:20px; text-align:center;"><div class="muted" style="font-size:13px;">Importe vendas na aba Vendas pra ter CMV e receita real aqui — por enquanto, uso só o faturamento informado em Custos Fixos.</div></div>` : ''}
-    <div class="calc-box">
-      <div class="calc-row total"><span>Receita Bruta</span><span class="num">${fmtR$(receitaBruta)}</span></div>
+    <div class="field-row" style="max-width:320px;">
+      <div class="field">
+        <label>Mês de referência</label>
+        <select id="dre_mes">
+          ${labels.map((l,i)=>`<option value="${i}" ${i===idx?'selected':''}>${formatarMesAno(l)}${meses[i]?'':' (sem faturamento informado)'}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    ${!pc ? `<div class="table-wrap" style="padding:20px; margin-top:10px; text-align:center;"><div class="muted" style="font-size:13px;">Importe vendas na aba Vendas pra ter CMV real aqui — por enquanto, CMV fica zerado.</div></div>` : ''}
+    <div class="calc-box" style="margin-top:14px;">
+      <div class="calc-row total"><span>Receita Bruta (${formatarMesAno(mesLabel)})</span><span class="num">${fmtR$(receitaBruta)}</span></div>
       <div class="calc-row"><span>(–) Impostos (Simples Nacional, ${fmtPct(impostosPct)})</span><span class="num">${fmtR$(impostos)}</span></div>
       <div class="calc-row total"><span>= Receita Líquida</span><span class="num">${fmtR$(receitaLiquida)}</span></div>
-      <div class="calc-row"><span>(–) CMV (custo dos insumos vendidos)</span><span class="num">${fmtR$(cmv)}</span></div>
+      <div class="calc-row"><span>(–) CMV (custo dos insumos vendidos, período de vendas importado)</span><span class="num">${fmtR$(cmv)}</span></div>
       <div class="calc-row total"><span>= Lucro Bruto</span><span class="num">${fmtR$(lucroBruto)}</span></div>
-      <div class="calc-row"><span>(–) Despesas operacionais (custo fixo)</span><span class="num">${fmtR$(despesasOperacionais)}</span></div>
-      ${despesasAvulsas?`<div class="calc-row"><span>(informativo) Contas a Pagar quitadas fora de custo fixo</span><span class="num">${fmtR$(despesasAvulsas)}</span></div>`:''}
+      <div class="calc-row"><span>(–) Despesas operacionais (média mensal de custo fixo)</span><span class="num">${fmtR$(despesasOperacionais)}</span></div>
+      <div class="calc-row"><span>(informativo) Contas a Pagar realmente quitadas em ${formatarMesAno(mesLabel)}</span><span class="num">${fmtR$(despesasRealizadasNoMes)}</span></div>
       <div class="calc-row total" style="font-size:16px; ${resultado<0?'color:var(--red);':'color:var(--green);'}"><span>= Resultado do período</span><span class="num">${fmtR$(resultado)}</span></div>
     </div>
   `;
+  document.getElementById('dre_mes').addEventListener('change', e=>{ dreMesIndex = parseInt(e.target.value,10); renderDRE(); });
 }
 
 

@@ -49,6 +49,10 @@ Objetivo maior: Custos fixos → Compras e pagamentos → Conciliação → Insu
 - [x] Conciliação (comparação sistema vs. banco)
 - [x] DRE (baseado no último mês informado)
 - [x] Alerta de variação de preço em compras
+- [x] Método de pagamento como filtro (Compras, Contas a Pagar/Receber) + detalhamento na Conciliação
+- [x] Categorias de Contas a Pagar gerenciáveis (⚙ Categorias)
+- [x] Filtros de data/fornecedor/método na aba Compras
+- [x] Mês de referência real (calendário) selecionável no DRE
 - [ ] Automação: gerar Contas a Pagar dos custos fixos recorrentes automaticamente (hoje é manual)
 - [ ] Ligar Contas a Receber automaticamente às vendas importadas (hoje é lançamento manual)
 - [ ] Firebase Auth de verdade (planejado junto com o multi-tenant)
