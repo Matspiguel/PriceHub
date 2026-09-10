@@ -10,6 +10,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-check-compat.js"></script>
 <style>
 :root{
   --bg:#F7F7F9;
@@ -92,6 +93,27 @@ body{
   margin-left:auto; background:var(--red); color:#fff; font-size:10.5px; font-weight:700;
   border-radius:100px; padding:1px 7px; line-height:1.5;
 }
+.nav-section-label{
+  font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase;
+  color:var(--ink-faint); padding:14px 12px 4px;
+}
+.nav-section-label:first-child{padding-top:4px;}
+.nav-group{display:flex; flex-direction:column;}
+.nav-group-header{
+  display:flex; align-items:center; gap:9px;
+  font-family:var(--font-body); font-weight:700; font-size:11px; letter-spacing:.05em; text-transform:uppercase;
+  color:var(--ink-faint); background:none; border:none; cursor:pointer;
+  padding:14px 12px 6px; text-align:left;
+}
+.nav-group-header span{flex:1;}
+.nav-group-header svg:not(.chevron){width:17px; height:17px; flex-shrink:0; stroke:currentColor;}
+.nav-group-header:hover{color:var(--ink-soft);}
+.nav-group-header .chevron{width:13px; height:13px; flex-shrink:0; stroke:currentColor; transition:transform .15s;}
+.nav-group.expanded .nav-group-header .chevron{transform:rotate(180deg);}
+.nav-group-body{display:none; flex-direction:column; gap:1px;}
+.nav-group-body .tab-btn{padding-left:38px;}
+.nav-group.expanded .nav-group-body{display:flex;}
+.nav-group.has-active .nav-group-header{color:var(--primary);}
 
 .sidebar-bottom{padding:14px 16px 18px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:10px;}
 .sync-pill{
@@ -419,6 +441,9 @@ tbody tr:hover{background:var(--surface-2);}
   .side-nav{flex-direction:row; overflow-x:auto; padding:8px 8px; flex:1;}
   .tab-btn{flex-direction:column; gap:3px; font-size:10.5px; padding:7px 10px;}
   .tab-btn svg{width:18px;height:18px;}
+  .nav-section-label{display:none;}
+  .nav-group-header{display:none;}
+  .nav-group-body{display:flex !important; flex-direction:row;}
   .sidebar-bottom{flex-direction:row; align-items:center; border-top:none; border-left:1px solid var(--border); padding:8px 12px;}
   .sync-pill span:last-child{display:none;}
   .user-pill .u-info{display:none;}
@@ -463,34 +488,54 @@ tbody tr:hover{background:var(--surface-2);}
         Pendências
         <span id="badgePendencias" class="badge-count" style="display:none;"></span>
       </button>
-      <button class="tab-btn" data-tab="insumos">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-        Insumos
-      </button>
-      <button class="tab-btn" data-tab="bases">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6a1 1 0 011 1v1H8V4a1 1 0 011-1z"/><rect x="5" y="5" width="14" height="16" rx="2"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="15" y2="16"/></svg>
-        Fichas Técnicas
-      </button>
-      <button class="tab-btn" data-tab="produtos">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41L11 3.83A2 2 0 009.59 3H4a1 1 0 00-1 1v5.59a2 2 0 00.59 1.41l9.58 9.58a2 2 0 002.82 0l6.6-6.6a2 2 0 000-2.82z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
-        Produtos &amp; Preços
-      </button>
-      <button class="tab-btn" data-tab="vendas">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
-        Vendas
-      </button>
-      <button class="tab-btn" data-tab="colaboradores">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M5 17c0-1.7 1.8-3 4-3s4 1.3 4 3"/><line x1="14" y1="8" x2="19" y2="8"/><line x1="14" y1="12" x2="19" y2="12"/></svg>
-        Colaboradores
-      </button>
-      <button class="tab-btn" data-tab="custofixo">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
-        Custos Fixos &amp; Var.
-      </button>
-      <button class="tab-btn" data-tab="equipe">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-        Equipe
-      </button>
+
+      <div class="nav-group" data-group="cardapio">
+        <button class="nav-group-header" data-group-toggle="cardapio">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41L11 3.83A2 2 0 009.59 3H4a1 1 0 00-1 1v5.59a2 2 0 00.59 1.41l9.58 9.58a2 2 0 002.82 0l6.6-6.6a2 2 0 000-2.82z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
+          <span>Cardápio</span>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="nav-group-body">
+          <button class="tab-btn" data-tab="insumos">Insumos</button>
+          <button class="tab-btn" data-tab="bases">Fichas Técnicas</button>
+          <button class="tab-btn" data-tab="produtos">Produtos &amp; Preços</button>
+        </div>
+      </div>
+
+      <div class="nav-group" data-group="vendas">
+        <button class="nav-group-header" data-group-toggle="vendas">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+          <span>Vendas</span>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="nav-group-body">
+          <button class="tab-btn" data-tab="vendas">Vendas</button>
+        </div>
+      </div>
+
+      <div class="nav-group" data-group="financeiro">
+        <button class="nav-group-header" data-group-toggle="financeiro">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
+          <span>Financeiro</span>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="nav-group-body">
+          <button class="tab-btn" data-tab="compras">Compras</button>
+          <button class="tab-btn" data-tab="custofixo">Custos Fixos &amp; Var.</button>
+        </div>
+      </div>
+
+      <div class="nav-group" data-group="equipe">
+        <button class="nav-group-header" data-group-toggle="equipe">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+          <span>Equipe</span>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="nav-group-body">
+          <button class="tab-btn" data-tab="colaboradores">Colaboradores</button>
+          <button class="tab-btn" data-tab="equipe">Equipe</button>
+        </div>
+      </div>
     </nav>
     <div class="sidebar-bottom">
       <div class="sync-pill"><span class="sync-dot" id="syncDot"></span><span id="syncLabel">Sincronizado</span></div>
@@ -506,6 +551,7 @@ tbody tr:hover{background:var(--surface-2);}
   <main id="main">
     <div id="panel-resumo" class="panel active"></div>
     <div id="panel-pendencias" class="panel"></div>
+    <div id="panel-compras" class="panel"></div>
     <div id="panel-insumos" class="panel"></div>
     <div id="panel-bases" class="panel"></div>
     <div id="panel-produtos" class="panel"></div>
@@ -547,26 +593,27 @@ const ICON = {
 // separate document so the two apps never step on each other's data.
 //
 // ⚠️ IMPORTANTE — isto aqui o código sozinho não resolve, precisa ser feito
-// no console do Firebase (Firestore Database > Regras). Este login é só uma
-// barreira dentro do app; ele NÃO impede alguém de acessar o Firestore
-// diretamente pela API se as regras estiverem abertas. Confirme que as
-// regras do projeto "pastelaria-compras" estão assim (e não em "modo teste",
-// que libera tudo para qualquer pessoa):
+// no console do Firebase. O app usa um login "caseiro" (verificado só em
+// JavaScript), não o Firebase Authentication de verdade — então toda
+// requisição chega ao Firestore como anônima, mesmo depois de alguém logar
+// certinho no app. Por isso NÃO dá pra travar as regras com
+// `allow read, write: if false` (isso bloquearia o próprio app também).
+//
+// A solução usada aqui é o Firebase App Check (ativado logo abaixo): ele
+// anexa um token que só o seu app real (rodando nos seus domínios) consegue
+// gerar. Depois de configurar o App Check no console (veja o passo a passo
+// que te enviei), as regras do Firestore devem ficar assim — permite
+// qualquer requisição que tenha um token de App Check válido, e bloqueia
+// tudo que não tiver (bots, scripts, chamadas diretas à API):
 //
 //   rules_version = '2';
 //   service cloud.firestore {
 //     match /databases/{database}/documents {
 //       match /app_data/pricing_state {
-//         allow read, write: if false; // trava total via cliente anônimo
+//         allow read, write: if request.app != null;
 //       }
 //     }
 //   }
-//
-// Isso obriga qualquer leitura/escrita a passar por uma função de servidor
-// autenticada (ideal a médio prazo) — como hoje o app não usa Firebase Auth,
-// a alternativa mais simples e imediata é usar o App Check do Firebase para
-// garantir que só este arquivo específico (servido do seu domínio) consiga
-// gravar no documento.
 const firebaseConfig = {
   apiKey: "AIzaSyDXnqgm6_iQDLY6OdHN_akcJYuFgyTN96M",
   authDomain: "pastelaria-compras.firebaseapp.com",
@@ -578,6 +625,16 @@ const firebaseConfig = {
 let db = null;
 try{
   firebase.initializeApp(firebaseConfig);
+  // Chave do reCAPTCHA Enterprise (o reCAPTCHA "clássico" foi descontinuado
+  // pelo Google — esta é a chave criada no Google Cloud Console, projeto
+  // "pastelaria-compras", chave chamada "PriceHub").
+  const RECAPTCHA_ENTERPRISE_SITE_KEY = "6LfEVqgtAAAAADcqaBBaqLzwuTIg4dml7prJLIX5";
+  try{
+    firebase.appCheck().activate(
+      new firebase.appCheck.ReCaptchaEnterpriseProvider(RECAPTCHA_ENTERPRISE_SITE_KEY),
+      true
+    );
+  }catch(e){ console.error('Erro ao ativar o App Check', e); }
   db = firebase.firestore();
 }catch(e){ console.error('Erro ao iniciar Firebase', e); }
 
@@ -586,7 +643,132 @@ const STATE_DOC = () => db.collection('app_data').doc('pricing_state');
 let state = null; // { insumos, bases, produtos, custoFixo, colaboradores, vendas, vendaBatches, usuarios }
 let saveTimer = null;
 
+// ===================== INTEGRAÇÃO COM O CONTROLE DE COMPRAS =====================
+// O Controle de Compras é outro app, com seu próprio arquivo e sua própria
+// interface — mas os dois usam o MESMO projeto Firebase. Aqui o Painel só
+// LÊ as coleções `catalogo` e `compras` que aquele app já alimenta; nunca
+// escreve nelas. Registrar uma compra continua sendo feito só lá, no dia a
+// dia normal — o Painel apenas usa esse dado, uma vez, pra trazer o
+// histórico de compras já registrado pra dentro do próprio Painel (ver
+// "Importação do histórico", mais abaixo). Depois que o Controle de Compras
+// for desligado, essa importação simplesmente não traz mais nada de novo.
+function ultimaCompraDoInsumo(insumoId){
+  const doInsumo = (state.compras||[]).filter(c=>c.insumoId===insumoId);
+  if(doInsumo.length===0) return null;
+  return doInsumo.slice().sort((a,b)=>(b.data||'').localeCompare(a.data||''))[0];
+}
+
+// Atualiza o custo do insumo com base na compra mais recente registrada pra
+// ele — chamado toda vez que uma compra nativa é criada/editada/apagada, ou
+// depois de importar histórico do Controle de Compras.
+// Atualiza o custo do insumo com base na compra mais recente registrada pra
+// ele — chamado toda vez que uma compra nativa é criada/editada/apagada, ou
+// depois de importar histórico do Controle de Compras.
+//
+// Importante: "Quanto vem" e "Preço de compra" do insumo NÃO viram os valores
+// brutos da última compra (ex: "20" e "R$100,00", se você comprou 20kg por
+// R$100) — isso deixaria a tela confusa. Em vez disso, normalizamos pra uma
+// referência limpa de "1 unidade de compra" (ex: "1 QUILO" por "R$5,00"),
+// calculada a partir do preço por unidade daquela compra. A compra real
+// (quantidade e valor exatos) fica guardada à parte, só pra referência.
+function atualizarCustoPelaUltimaCompra(insumoId){
+  const ins = getInsumo(insumoId);
+  if(!ins || ins.pausarAtualizacaoAutomatica) return;
+  const ultima = ultimaCompraDoInsumo(insumoId);
+  if(!ultima || !ultima.quantidade) return;
+  const unidCompra = ultima.unidQuantoVem || ins.unidQuantoVem;
+  const fator = fatorConversao(unidCompra, ins.medida);
+  const precoPorUnidadeCompra = ultima.valorPago / ultima.quantidade;
+  ins.precoCompra = Math.round(precoPorUnidadeCompra*100)/100; // preço de 1 unidade de compra (ex: 1kg)
+  ins.quantoVem = 1;
+  ins.unidQuantoVem = unidCompra;
+  ins.custoMedida = fator ? precoPorUnidadeCompra/fator : precoPorUnidadeCompra;
+  ins.ultimaCompraData = ultima.data;
+  ins.ultimaCompraQuantidade = ultima.quantidade; // a compra de verdade, só pra mostrar como referência
+  ins.ultimaCompraValor = ultima.valorPago;
+}
+
+function insumoTemCompras(insumoId){
+  return state.compras.some(c=>c.insumoId===insumoId);
+}
+
+// ---- Importação (uma vez) do histórico do Controle de Compras ----
+// NÃO é uma sincronização contínua — é uma ação sob demanda, só pra trazer
+// o que já foi comprado no app antigo enquanto os dois convivem durante a
+// transição. Cada compra externa só entra uma vez em state.compras
+// (controlado por `importadoDeId`), então rodar de novo depois só traz o
+// que for realmente novo lá.
+let catalogoCompras = [];  // espelho temporário de db.collection('catalogo'), só durante a importação
+let comprasExternas = [];  // espelho temporário de db.collection('compras'), só durante a importação
+
+async function carregarDadosCompras(){
+  try{
+    const [catSnap, comprasSnap] = await Promise.all([
+      db.collection('catalogo').get(),
+      db.collection('compras').get(),
+    ]);
+    catalogoCompras = catSnap.docs.map(d=>({id:d.id, ...d.data()}));
+    comprasExternas = comprasSnap.docs.map(d=>({id:d.id, ...d.data()}));
+  }catch(e){
+    console.error('Erro ao carregar dados do Controle de Compras', e);
+    catalogoCompras = []; comprasExternas = [];
+  }
+}
+
+// Tenta ligar sozinho só quando não há ambiguidade nenhuma (nome idêntico,
+// só um candidato); o resto fica pra revisão manual — errar uma ligação
+// silenciosamente seria pior do que perguntar.
+function tentarVincularAutomaticamente(){
+  catalogoCompras.forEach(item=>{
+    const jaLigado = state.insumos.some(i=>i.vinculoCompraId===item.id);
+    if(jaLigado) return;
+    const nomeAlvo = normalizeNome(item.nome);
+    const candidatos = state.insumos.filter(i=>!i.vinculoCompraId && normalizeNome(i.nome)===nomeAlvo);
+    if(candidatos.length===1) candidatos[0].vinculoCompraId = item.id;
+  });
+}
+
+// Traz pra dentro de state.compras (nativo) todo o histórico externo que já
+// está ligado a algum insumo, sem duplicar nada que já tenha sido trazido antes.
+function importarHistoricoDeCompras(){
+  const jaImportados = new Set((state.compras||[]).map(c=>c.importadoDeId).filter(Boolean));
+  const insumosAfetados = new Set();
+  let importadas = 0;
+  comprasExternas.forEach(c=>{
+    if(jaImportados.has(c.id)) return;
+    const insumo = state.insumos.find(i=>i.vinculoCompraId===c.itemId);
+    if(!insumo) return;
+    const unidMap = UNIDADE_COMPRAS_MAP[c.unidade] || {unidQuantoVem: insumo.unidQuantoVem};
+    state.compras.push({
+      id: uid('compra'), insumoId: insumo.id, quantidade: c.quantidade||0, valorPago: c.valorPago||0,
+      data: c.data||'', unidQuantoVem: unidMap.unidQuantoVem, importadoDeId: c.id,
+    });
+    insumosAfetados.add(insumo.id);
+    importadas++;
+  });
+  insumosAfetados.forEach(id=>atualizarCustoPelaUltimaCompra(id));
+  return importadas;
+}
+
+async function importarHistoricoControleCompras(){
+  toast('Buscando histórico de compras...');
+  await carregarDadosCompras();
+  tentarVincularAutomaticamente();
+  if(itensCompraSemVinculo().length>0){
+    // Ainda tem item sem dono claro — deixa o usuário resolver isso primeiro,
+    // a importação de fato acontece só depois de confirmar os vínculos.
+    renderRevisaoVinculoCompras();
+    return;
+  }
+  const n = importarHistoricoDeCompras();
+  scheduleSave();
+  recalcBases();
+  renderAll();
+  toast(n>0 ? `${n} compra(s) importada(s) do histórico` : 'Nenhuma compra nova pra importar');
+}
+
 function uid(prefix){ return prefix + Math.random().toString(36).slice(2,9); }
+function todayISO(){ return new Date().toISOString().slice(0,10); }
 
 function getSeed(){
   const raw = document.getElementById('seed-data').textContent;
@@ -596,6 +778,7 @@ function getSeed(){
 
 // Bring old-shape data (v1, or raw seed) up to the current shape.
 function migrateState(s){
+  if(!s.compras) s.compras = []; // histórico de compras nativo do Painel (Etapa 1 da integração financeira)
   if(!s.custoFixo) s.custoFixo = {};
   const cf = s.custoFixo;
   if(!cf.pessoal){
@@ -636,13 +819,37 @@ function migrateState(s){
   // Repair pass: recompute custoMedida for purchased insumos with the correct
   // unit conversion (e.g. bought by Quilo, used by Grama ÷1000). Older data
   // saved before this fix could have the wrong value stored.
+  // Categorias de insumo: livres (Proteínas, Legumes, Laticínios...), assim
+  // como categorias de produto — editáveis em "⚙ Categorias" na aba Insumos.
+  // Cada categoria é {nome, embalagem}: a marcação "embalagem" fica na
+  // categoria (uma vez só), não no insumo — qualquer insumo daquela
+  // categoria já aparece na lista de embalagens do produto, automaticamente.
+  if(!s.categoriasInsumo || (s.categoriasInsumo[0] && typeof s.categoriasInsumo[0]==='string')){
+    const nomes = s.categoriasInsumo || ['Proteínas','Laticínios','Legumes e Verduras','Grãos e Farinhas','Temperos e Molhos','Bebidas','Embalagens','Outros'];
+    s.categoriasInsumo = nomes.map(nome=>({nome, embalagem: nome==='Embalagens'}));
+  }
+  const categoriaEhEmbalagem = nome => { const c = s.categoriasInsumo.find(c=>c.nome===nome); return c ? !!c.embalagem : false; };
   (s.insumos||[]).forEach(ins=>{
     if(ins.tipo==='Comprado' && ins.quantoVem>0){
       const fator = fatorConversao(ins.unidQuantoVem, ins.medida);
       ins.custoMedida = (ins.precoCompra/ins.quantoVem)/fator;
     }
-    if(!ins.categoria) ins.categoria = 'Ingrediente';
+    if(ins.usoEmbalagem!==undefined){
+      // Vem do modelo anterior (checkbox por insumo) — garante que a
+      // categoria dele já é (ou vira) uma categoria marcada como embalagem,
+      // pra não perder essa informação na migração.
+      if(ins.usoEmbalagem && !categoriaEhEmbalagem(ins.categoria)){
+        const catEmbalagem = s.categoriasInsumo.find(c=>c.embalagem);
+        ins.categoria = catEmbalagem ? catEmbalagem.nome : 'Embalagens';
+        if(!catEmbalagem) s.categoriasInsumo.push({nome:'Embalagens', embalagem:true});
+      }
+      delete ins.usoEmbalagem;
+    }
+    if(!ins.categoria) ins.categoria = 'Outros';
+    if(!s.categoriasInsumo.some(c=>c.nome===ins.categoria)) s.categoriasInsumo.push({nome:ins.categoria, embalagem:false});
+    if(ins.vinculoCompraId===undefined) ins.vinculoCompraId = null;
   });
+  if(!s.categoriasInsumo.some(c=>c.nome==='Outros')) s.categoriasInsumo.push({nome:'Outros', embalagem:false});
   // Categorias de produto: começam com as 4 originais, mas o usuário pode
   // renomear, remover ou criar outras (Pastel, Beiju, Cachorro Quente...).
   if(!s.categoriasProduto){
@@ -870,6 +1077,10 @@ function showLogin(mode){
 function hideLogin(){
   document.getElementById('loginOverlay').classList.remove('open');
   document.getElementById('app').classList.add('ready');
+  // Esvazia o formulário de login da página de vez (não só esconde) — assim
+  // nenhum campo de senha "fantasma" com texto antigo continua no DOM
+  // confundindo o gerenciador de senha do navegador em telas seguintes.
+  document.getElementById('loginCard').innerHTML = '';
 }
 
 const PERGUNTAS_SEGURANCA = [
@@ -891,8 +1102,8 @@ function renderLoginCard(mode){
       </div>
       <div class="login-error" id="loginErr"></div>
       <div class="field" style="margin-bottom:10px;"><label>Seu nome</label><input id="su_nome" placeholder="Ex: Marina"></div>
-      <div class="field" style="margin-bottom:10px;"><label>Usuário (login)</label><input id="su_user" placeholder="Ex: marina"></div>
-      <div class="field" style="margin-bottom:10px;"><label>Senha</label><input id="su_pass" type="password" placeholder="Mínimo 4 caracteres"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Usuário (login)</label><input id="su_user" placeholder="Ex: marina" autocomplete="off"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Senha</label><input id="su_pass" type="password" placeholder="Mínimo 4 caracteres" autocomplete="off"></div>
       <div class="field" style="margin-bottom:10px;">
         <label>Pergunta de segurança (para recuperar acesso)</label>
         <select id="su_pergunta">${PERGUNTAS_SEGURANCA.map(p=>`<option>${esc(p)}</option>`).join('')}</select>
@@ -932,8 +1143,8 @@ function renderLoginCard(mode){
         <p>Informe seu usuário e senha para acessar o painel.</p>
       </div>
       <div class="login-error" id="loginErr"></div>
-      <div class="field" style="margin-bottom:10px;"><label>Usuário</label><input id="li_user" placeholder="Seu usuário"></div>
-      <div class="field" style="margin-bottom:10px;"><label>Senha</label><input id="li_pass" type="password" placeholder="Sua senha"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Usuário</label><input id="li_user" placeholder="Seu usuário" autocomplete="off"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Senha</label><input id="li_pass" type="password" placeholder="Sua senha" autocomplete="off"></div>
       <button class="btn btn-primary" id="li_go" style="width:100%; justify-content:center;">Entrar</button>
       <div class="login-switch"><a id="li_esqueci">Esqueci minha senha</a></div>
     `;
@@ -970,7 +1181,7 @@ function renderRecuperarCard(){
       <p>Informe seu usuário para ver sua pergunta de segurança.</p>
     </div>
     <div class="login-error" id="loginErr"></div>
-    <div class="field" style="margin-bottom:16px;"><label>Usuário</label><input id="rc_user" placeholder="Seu usuário"></div>
+    <div class="field" style="margin-bottom:16px;"><label>Usuário</label><input id="rc_user" placeholder="Seu usuário" autocomplete="off"></div>
     <button class="btn btn-primary" id="rc_buscar" style="width:100%; justify-content:center;">Continuar</button>
     <div class="login-switch"><a id="rc_voltar">Voltar para o login</a></div>
   `;
@@ -1018,7 +1229,7 @@ function renderRecuperarNovaSenha(){
       <p>Resposta certa! Defina uma nova senha para ${esc(u.nome)}.</p>
     </div>
     <div class="login-error" id="loginErr"></div>
-    <div class="field" style="margin-bottom:16px;"><label>Nova senha</label><input id="rc_novasenha" type="password" placeholder="Mínimo 4 caracteres"></div>
+    <div class="field" style="margin-bottom:16px;"><label>Nova senha</label><input id="rc_novasenha" type="password" placeholder="Mínimo 4 caracteres" autocomplete="off"></div>
     <button class="btn btn-primary" id="rc_salvar" style="width:100%; justify-content:center;">Salvar e entrar</button>
   `;
   document.getElementById('rc_salvar').addEventListener('click', async ()=>{
@@ -1220,8 +1431,32 @@ function setupTabs(){
       document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
       btn.classList.add('active');
       document.getElementById('panel-'+btn.dataset.tab).classList.add('active');
+      expandGroupOf(btn);
     });
   });
+  document.querySelectorAll('.nav-group-header').forEach(header=>{
+    header.addEventListener('click', ()=>{
+      const group = header.closest('.nav-group');
+      const jaAberto = group.classList.contains('expanded');
+      // Acordeão: só um grupo aberto por vez, pra não empilhar tudo expandido.
+      document.querySelectorAll('.nav-group').forEach(g=>g.classList.remove('expanded'));
+      if(!jaAberto) group.classList.add('expanded');
+    });
+  });
+  // Abre sozinho o grupo que contém a aba ativa no momento (ex: depois de um
+  // clique em Pendências que já pula direto pra dentro de um grupo).
+  const ativa = document.querySelector('.tab-btn.active');
+  if(ativa) expandGroupOf(ativa);
+}
+
+function expandGroupOf(btn){
+  const group = btn.closest('.nav-group');
+  document.querySelectorAll('.nav-group').forEach(g=>{
+    g.classList.remove('expanded', 'has-active');
+  });
+  if(group){
+    group.classList.add('expanded', 'has-active');
+  }
 }
 
 // ===================== MODAL HELPERS =====================
@@ -1277,10 +1512,159 @@ async function init(){
 }
 init();
 
+// ===================== COMPRAS TAB (nativo) =====================
+let comprasFilter = '';
+
+function renderCompras(){
+  const el = document.getElementById('panel-compras');
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Compras</h2>
+        <p>Registre aqui as compras de insumos — o custo de cada insumo é atualizado sozinho pela compra mais recente registrada.</p>
+      </div>
+      <button class="btn btn-primary" id="btnAddCompra">+ Registrar compra</button>
+    </div>
+    <div class="field-row" style="margin-bottom:14px;">
+      <div class="field" style="grid-column:1/-1;">
+        <label>Buscar por insumo</label>
+        <input id="compraSearch" placeholder="Buscar por insumo..." value="${esc(comprasFilter)}">
+      </div>
+    </div>
+    <div class="table-wrap"><div id="compraTableWrap"></div></div>
+  `;
+  document.getElementById('btnAddCompra').addEventListener('click', ()=>openCompraForm());
+  document.getElementById('compraSearch').addEventListener('input', e=>{ comprasFilter=e.target.value; renderCompraTable(); });
+  renderCompraTable();
+}
+
+function renderCompraTable(){
+  const wrap = document.getElementById('compraTableWrap');
+  let list = state.compras.slice();
+  if(comprasFilter.trim()){
+    const q = comprasFilter.trim().toUpperCase();
+    list = list.filter(c=>{ const ins = getInsumo(c.insumoId); return ins && ins.nome.toUpperCase().includes(q); });
+  }
+  list.sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+  if(list.length===0){
+    wrap.innerHTML = emptyStateHtml('Nenhuma compra registrada', 'Registre a primeira compra, ou importe o histórico do Controle de Compras na aba Insumos.');
+    return;
+  }
+  const totalPeriodo = list.reduce((s,c)=>s+(c.valorPago||0),0);
+  wrap.innerHTML = `
+    <div style="padding:12px 16px; border-bottom:1px solid var(--border); font-size:12.5px;" class="muted">
+      ${list.length} compra(s) nesta lista · total: <b style="color:var(--ink);">${fmtR$(totalPeriodo)}</b>
+    </div>
+    <table>
+      <thead><tr><th>Data</th><th>Insumo</th><th>Quantidade</th><th>Valor pago</th><th></th></tr></thead>
+      <tbody>
+        ${list.map(c=>{
+          const ins = getInsumo(c.insumoId);
+          return `<tr data-id="${c.id}">
+            <td>${c.data ? c.data.split('-').reverse().join('/') : '—'}</td>
+            <td>${ins?esc(ins.nome):'<span class="muted">(insumo removido)</span>'}${c.importadoDeId?' <span class="tag" style="background:var(--surface-2); color:var(--ink-soft); font-size:10px;">importada</span>':''}</td>
+            <td class="num">${fmtNum(c.quantidade)} ${esc(c.unidQuantoVem||'')}</td>
+            <td class="num">${fmtR$(c.valorPago)}</td>
+            ${acoesLinhaHtml(c.id, [
+              {classe:'edit-compra', icone:'✎', titulo:'Editar'},
+              {classe:'del-compra', icone:'🗑', titulo:'Excluir', tipo:'danger'},
+            ])}
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+  wireAcoesLinha(wrap, {
+    '.edit-compra': id=>openCompraForm(id),
+    '.del-compra': id=>deleteCompra(id),
+  });
+}
+
+function openCompraForm(id){
+  const compra = id ? state.compras.find(c=>c.id===id) : null;
+  const isEdit = !!compra;
+  const insumosComprados = state.insumos.filter(i=>i.tipo==='Comprado').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  openModal(`
+    <div class="modal-head"><h3>${isEdit?'Editar compra':'Registrar compra'}</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-body">
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
+          <label>Insumo</label>
+          <select id="f_insumo">
+            <option value="">Selecione...</option>
+            ${insumosComprados.map(i=>`<option value="${i.id}" ${compra&&compra.insumoId===i.id?'selected':''}>${esc(i.nome)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Data da compra</label>
+          <input id="f_data" type="date" value="${compra?compra.data:todayISO()}">
+        </div>
+        <div class="field">
+          <label>Quantidade</label>
+          <input id="f_qtde" type="number" step="0.01" min="0" value="${compra?compra.quantidade:''}" placeholder="0,00">
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Valor pago (R$)</label>
+          <input id="f_valor" type="number" step="0.01" min="0" value="${compra?compra.valorPago:''}" placeholder="0,00">
+        </div>
+      </div>
+      <div class="field-help">A quantidade é na mesma unidade de compra já cadastrada no insumo (ex: se o insumo é comprado por Quilo, informe aqui em quilos).</div>
+    </div>
+    <div class="modal-foot">
+      ${isEdit?`<button class="btn btn-danger-ghost" id="mDelete">Excluir</button>`:''}
+      <button class="btn btn-ghost" id="mCancel">Cancelar</button>
+      <button class="btn btn-primary" id="mSave">Salvar</button>
+    </div>
+  `);
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mCancel').addEventListener('click', closeModal);
+  if(isEdit) document.getElementById('mDelete').addEventListener('click', ()=>{ closeModal(); deleteCompra(id); });
+  document.getElementById('mSave').addEventListener('click', ()=>{
+    const insumoId = document.getElementById('f_insumo').value;
+    const data = document.getElementById('f_data').value;
+    const quantidade = parseFloat(document.getElementById('f_qtde').value)||0;
+    const valorPago = parseFloat(document.getElementById('f_valor').value)||0;
+    if(!insumoId){ toast('Selecione um insumo'); return; }
+    if(!data){ toast('Informe a data da compra'); return; }
+    if(quantidade<=0 || valorPago<=0){ toast('Informe quantidade e valor pago'); return; }
+    const ins = getInsumo(insumoId);
+    if(isEdit){
+      compra.insumoId = insumoId; compra.data = data; compra.quantidade = quantidade; compra.valorPago = valorPago;
+      compra.unidQuantoVem = ins.unidQuantoVem;
+    }else{
+      state.compras.push({id: uid('compra'), insumoId, data, quantidade, valorPago, unidQuantoVem: ins.unidQuantoVem});
+    }
+    atualizarCustoPelaUltimaCompra(insumoId);
+    scheduleSave();
+    closeModal();
+    recalcBases();
+    renderAll();
+    toast('Compra salva');
+  });
+}
+
+function deleteCompra(id){
+  confirmDialog('Excluir esta compra? O custo do insumo será recalculado com base na compra anterior, se houver.', 'Excluir compra').then(ok=>{
+    if(!ok) return;
+    const compra = state.compras.find(c=>c.id===id);
+    const insumoId = compra ? compra.insumoId : null;
+    state.compras = state.compras.filter(c=>c.id!==id);
+    if(insumoId) atualizarCustoPelaUltimaCompra(insumoId);
+    scheduleSave();
+    recalcBases();
+    renderAll();
+    toast('Compra excluída');
+  });
+}
+
 // ===================== INSUMOS TAB =====================
 let insumosFilter = '';
 let insumosTipoFilter = 'todos';
-let insumosCategoriaFilter = 'todos'; // 'todos' | 'Ingrediente' | 'Embalagem'
+let insumosCategoriaFilter = 'todos'; // 'todos' | nome de uma categoria em state.categoriasInsumo
 
 function renderInsumos(){
   const el = document.getElementById('panel-insumos');
@@ -1291,7 +1675,8 @@ function renderInsumos(){
         <p>Ingredientes comprados e itens preparados (fichas técnicas) que entram nas receitas.</p>
       </div>
       <div style="display:flex; gap:8px;">
-        <button class="btn btn-ghost" id="btnImportCompras">⬇ Importar compras</button>
+        <button class="btn btn-ghost" id="btnGerenciarCategoriasInsumo2">⚙ Categorias</button>
+        <button class="btn btn-ghost" id="btnImportarHistorico" title="Traz pro Painel as compras já registradas no Controle de Compras, uma vez">⬇ Importar histórico de Compras</button>
         <button class="btn btn-primary" id="btnAddInsumo">+ Novo insumo</button>
       </div>
     </div>
@@ -1302,8 +1687,7 @@ function renderInsumos(){
       </div>
       ${filtroSelectHtml('insumoCatSelect', 'Grupo', insumosCategoriaFilter, [
         {value:'todos', label:'Todos'},
-        {value:'Ingrediente', label:'Ingrediente'},
-        {value:'Embalagem', label:'Embalagem'},
+        ...state.categoriasInsumo.map(c=>({value:c.nome, label:c.nome+(c.embalagem?' (embalagem)':'')})),
       ])}
       ${filtroSelectHtml('insumoTipoSelect', 'Tipo', insumosTipoFilter, [
         {value:'todos', label:'Todos'},
@@ -1314,7 +1698,8 @@ function renderInsumos(){
     <div class="table-wrap"><div id="insumoTableWrap"></div></div>
   `;
   document.getElementById('btnAddInsumo').addEventListener('click', ()=>openInsumoForm());
-  document.getElementById('btnImportCompras').addEventListener('click', ()=>openImportComprasPicker());
+  document.getElementById('btnGerenciarCategoriasInsumo2').addEventListener('click', openCategoriasInsumoForm);
+  document.getElementById('btnImportarHistorico').addEventListener('click', importarHistoricoControleCompras);
   document.getElementById('insumoSearch').addEventListener('input', e=>{ insumosFilter=e.target.value; renderInsumoTable(); });
   wireFiltroSelect('insumoTipoSelect', v=>{ insumosTipoFilter=v; renderInsumoTable(); });
   wireFiltroSelect('insumoCatSelect', v=>{ insumosCategoriaFilter=v; renderInsumoTable(); });
@@ -1325,7 +1710,7 @@ function renderInsumoTable(){
   const wrap = document.getElementById('insumoTableWrap');
   let list = state.insumos.slice();
   if(insumosTipoFilter!=='todos') list = list.filter(i=>i.tipo===insumosTipoFilter);
-  if(insumosCategoriaFilter!=='todos') list = list.filter(i=>(i.categoria||'Ingrediente')===insumosCategoriaFilter);
+  if(insumosCategoriaFilter!=='todos') list = list.filter(i=>i.categoria===insumosCategoriaFilter);
   if(insumosFilter.trim()){
     const q = insumosFilter.trim().toUpperCase();
     list = list.filter(i=>i.nome.toUpperCase().includes(q));
@@ -1340,13 +1725,14 @@ function renderInsumoTable(){
   wrap.innerHTML = `
     <table>
       <thead><tr>
-        <th>Nome</th><th>Tipo</th><th>Preço compra</th><th>Vem em</th><th>Medida</th><th>Custo / medida</th><th></th>
+        <th>Nome</th><th>Categoria</th><th>Tipo</th><th>Preço compra</th><th>Vem em</th><th>Medida</th><th>Custo / medida</th><th></th>
       </tr></thead>
       <tbody>
         ${list.map(i=>`
           <tr data-id="${i.id}" class="insumo-row">
             <td>${esc(i.nome)}${i.naoCadastrado?'<div class="warn-flag">⚠ preencher custo</div>':''}</td>
-            <td><span class="tag ${i.tipo==='Preparado'?'tag-preparado':'tag-comprado'}">${i.tipo==='Preparado'?'Ficha técnica':'Comprado'}</span>${(i.categoria==='Embalagem')?' <span class="tag" style="background:var(--violet-soft); color:var(--violet);">Embalagem</span>':''}</td>
+            <td><span class="tag" style="background:var(--surface-2); color:var(--ink-soft);">${esc(i.categoria||'Outros')}</span>${insumoEhEmbalagem(i)?' <span class="tag" style="background:var(--violet-soft); color:var(--violet);">📦 Embalagem</span>':''}</td>
+            <td><span class="tag ${i.tipo==='Preparado'?'tag-preparado':'tag-comprado'}">${i.tipo==='Preparado'?'Ficha técnica':'Comprado'}</span>${insumoTemCompras(i.id)?` <span class="tag" style="background:var(--green-soft); color:var(--green);" title="Preço normalizado a partir da última compra: ${fmtNum(i.ultimaCompraQuantidade)} ${esc(i.unidQuantoVem||'')} por ${fmtR$(i.ultimaCompraValor)}${i.ultimaCompraData?' em '+esc(i.ultimaCompraData.split('-').reverse().join('/')):''}">🔗 via Compras</span>`:''}</td>
             <td class="num">${i.tipo==='Preparado'?'<span class="muted">—</span>':fmtR$(i.precoCompra)}</td>
             <td class="num">${i.tipo==='Preparado'?'<span class="muted">—</span>':fmtNum(i.quantoVem)+' '+esc(i.unidQuantoVem||'')}</td>
             <td>${esc(i.medida)}</td>
@@ -1385,15 +1771,27 @@ function openInsumoForm(id){
         </div>
       </div>
       <div class="field-row">
-        <div class="field" style="grid-column:1/-1;">
+        <div class="field">
           <label>Categoria</label>
           <select id="f_categoria">
-            <option value="Ingrediente" ${(!ins||ins.categoria!=='Embalagem')?'selected':''}>Ingrediente (entra nas fichas técnicas)</option>
-            <option value="Embalagem" ${ins&&ins.categoria==='Embalagem'?'selected':''}>Embalagem (saco, caixa, guardanapo...)</option>
+            ${state.categoriasInsumo.map(c=>`<option value="${esc(c.nome)}" ${ins&&ins.categoria===c.nome?'selected':''}>${esc(c.nome)}${c.embalagem?' (embalagem)':''}</option>`).join('')}
           </select>
-          <div class="field-help">Só afeta em qual lista este insumo aparece na hora de montar um produto — o cálculo de custo é o mesmo.</div>
+          <div class="field-help">Categorias marcadas como "embalagem" (na tela de gerenciar categorias) fazem o insumo aparecer na lista de Embalagens do produto, em vez da lista de ingredientes.</div>
+        </div>
+        <div class="field" style="justify-content:flex-end;">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnGerenciarCategoriasInsumo" style="align-self:flex-start; margin-top:22px;">⚙ Categorias</button>
         </div>
       </div>
+      ${ins&&insumoTemCompras(ins.id)&&!ins.pausarAtualizacaoAutomatica?`
+      <div class="field-row">
+        <div class="field" style="grid-column:1/-1;">
+          <div class="field-help" style="padding:9px 11px; border-radius:8px; background:var(--green-soft); color:var(--ink); display:flex; align-items:center; justify-content:space-between; gap:10px;">
+            <span>🔗 Preço normalizado a partir da última compra: ${fmtNum(ins.ultimaCompraQuantidade)} ${esc(ins.unidQuantoVem||'')} por ${fmtR$(ins.ultimaCompraValor)}${ins.ultimaCompraData?' em '+esc(ins.ultimaCompraData.split('-').reverse().join('/')):''}. Editar o preço abaixo à mão será substituído na próxima compra registrada.</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnDesvincularCompra" style="flex-shrink:0; white-space:nowrap;">Parar de atualizar sozinho</button>
+          </div>
+        </div>
+      </div>
+      `:''}
       <div class="field-row">
         <div class="field">
           <label>Preço de compra (R$)</label>
@@ -1454,6 +1852,17 @@ function openInsumoForm(id){
   document.getElementById('mClose').addEventListener('click', closeModal);
   document.getElementById('mCancel').addEventListener('click', closeModal);
   if(isEdit) document.getElementById('mDelete').addEventListener('click', ()=>{ closeModal(); deleteInsumo(id); });
+  const btnDesvincular = document.getElementById('btnDesvincularCompra');
+  if(btnDesvincular) btnDesvincular.addEventListener('click', async ()=>{
+    const ok = await confirmDialog('Parar de atualizar o custo deste insumo automaticamente pelas compras? O preço passa a ser só o que você editar aqui manualmente — novas compras registradas continuam no histórico, mas não mudam mais o custo sozinhas.', 'Parar de atualizar sozinho');
+    if(!ok) return;
+    ins.pausarAtualizacaoAutomatica = true;
+    scheduleSave();
+    closeModal();
+    renderAll();
+    toast('Atualização automática desligada pra este insumo');
+  });
+  document.getElementById('btnGerenciarCategoriasInsumo').addEventListener('click', openCategoriasInsumoForm);
   document.getElementById('mSave').addEventListener('click', ()=>{
     const nome = document.getElementById('f_nome').value.trim();
     if(!nome){ toast('Informe o nome do insumo'); return; }
@@ -1478,6 +1887,86 @@ function openInsumoForm(id){
     closeModal();
     renderAll();
     toast('Insumo salvo');
+  });
+}
+
+function openCategoriasInsumoForm(){
+  let categorias = state.categoriasInsumo.map(c=>Object.assign({}, c));
+  function bodyHtml(){
+    return categorias.map((c,idx)=>`
+      <div class="cost-line" data-idx="${idx}" style="grid-template-columns:1fr auto auto;">
+        <input class="cat-nome-input" value="${esc(c.nome)}">
+        <label style="display:flex; align-items:center; gap:5px; white-space:nowrap; font-size:12.5px;"><input type="checkbox" class="cat-embalagem-input" ${c.embalagem?'checked':''} style="width:auto;">📦 Embalagem</label>
+        <button class="remove-item-btn del-cat" title="Remover">✕</button>
+      </div>
+    `).join('') || `<div class="muted" style="font-size:12.5px; padding:6px 0;">Nenhuma categoria ainda.</div>`;
+  }
+  openModal(`
+    <div class="modal-head"><h3>Categorias de insumo</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-body">
+      <div class="field-help" style="margin-bottom:12px;">Organize os insumos do jeito que fizer sentido pra você (ex: Proteínas, Legumes, Laticínios, Grãos e Farinhas...). Marque "📦 Embalagem" nas categorias que forem de embalagem (saco, caixa, guardanapo...) — qualquer insumo dessa categoria passa a aparecer na lista de Embalagens do produto, em vez da lista de ingredientes, automaticamente.</div>
+      <div id="catLinesInsumo">${bodyHtml()}</div>
+      <button class="btn btn-ghost btn-sm" id="addCatInsumo" style="margin-top:8px;">+ Nova categoria</button>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="mCancel">Cancelar</button>
+      <button class="btn btn-primary" id="mSave">Salvar</button>
+    </div>
+  `);
+  function rerenderLines(){
+    document.getElementById('catLinesInsumo').innerHTML = bodyHtml();
+    wireLines();
+  }
+  function wireLines(){
+    document.querySelectorAll('#catLinesInsumo .cat-nome-input').forEach(inp=>{
+      inp.addEventListener('input', e=>{
+        const idx = +e.target.closest('.cost-line').dataset.idx;
+        categorias[idx].nome = e.target.value;
+      });
+    });
+    document.querySelectorAll('#catLinesInsumo .cat-embalagem-input').forEach(inp=>{
+      inp.addEventListener('change', e=>{
+        const idx = +e.target.closest('.cost-line').dataset.idx;
+        categorias[idx].embalagem = e.target.checked;
+      });
+    });
+    document.querySelectorAll('#catLinesInsumo .del-cat').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const idx = +btn.closest('.cost-line').dataset.idx;
+        categorias.splice(idx,1);
+        rerenderLines();
+      });
+    });
+  }
+  wireLines();
+  document.getElementById('addCatInsumo').addEventListener('click', ()=>{
+    categorias.push({nome:'', embalagem:false});
+    rerenderLines();
+  });
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mCancel').addEventListener('click', closeModal);
+  document.getElementById('mSave').addEventListener('click', async ()=>{
+    let novasCategorias = categorias.map(c=>({nome:c.nome.trim(), embalagem:!!c.embalagem})).filter(c=>c.nome);
+    if(!novasCategorias.some(c=>c.nome==='Outros')) novasCategorias.push({nome:'Outros', embalagem:false});
+    if(novasCategorias.length===0){ toast('Cadastre ao menos uma categoria'); return; }
+    const novosNomes = novasCategorias.map(c=>c.nome);
+    // Insumos usando uma categoria removida caem em "Outros", pra nenhum
+    // insumo ficar com uma categoria que não existe mais na lista.
+    const removidas = state.categoriasInsumo.map(c=>c.nome).filter(nome=>!novosNomes.includes(nome));
+    if(removidas.length>0){
+      const afetados = state.insumos.filter(i=>removidas.includes(i.categoria)).length;
+      if(afetados>0){
+        const ok = await confirmDialog(`${afetados} insumo(s) usam uma categoria que você removeu (${removidas.join(', ')}). Eles serão movidos para "Outros". Continuar?`, 'Remover categoria');
+        if(!ok) return;
+        state.insumos.forEach(i=>{ if(removidas.includes(i.categoria)) i.categoria = 'Outros'; });
+      }
+    }
+    state.categoriasInsumo = novasCategorias;
+    if(insumosCategoriaFilter!=='todos' && !novosNomes.includes(insumosCategoriaFilter)) insumosCategoriaFilter = 'todos';
+    scheduleSave();
+    closeModal();
+    renderAll();
+    toast('Categorias atualizadas');
   });
 }
 
@@ -1578,22 +2067,26 @@ function renderBaseTable(){
   wrap.querySelectorAll('.base-row').forEach(r=>r.addEventListener('click', ()=>openBaseForm(r.dataset.id)));
 }
 
-// `categoria` filtra quais insumos aparecem — 'Ingrediente' para fichas
-// técnicas e a lista de ingredientes do produto, 'Embalagem' para a lista de
-// embalagens. Insumos antigos sem categoria definida contam como Ingrediente
-// (ver migrateState).
-function insumoOptions(selectedId, categoria){
-  categoria = categoria || 'Ingrediente';
-  return state.insumos.filter(i=>(i.categoria||'Ingrediente')===categoria).slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))
+// `usoEmbalagem` filtra quais insumos aparecem — false (padrão) para fichas
+// técnicas e a lista de ingredientes do produto, true para a lista de
+// embalagens. Isso vem da CATEGORIA do insumo (marcada como "embalagem" na
+// tela de gerenciar categorias) — não é escolhido insumo por insumo.
+function insumoEhEmbalagem(ins){
+  const cat = state.categoriasInsumo.find(c=>c.nome===ins.categoria);
+  return cat ? !!cat.embalagem : false;
+}
+
+function insumoOptions(selectedId, usoEmbalagem){
+  return state.insumos.filter(i=>insumoEhEmbalagem(i)===!!usoEmbalagem).slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))
     .map(i=>`<option value="${i.id}" ${i.id===selectedId?'selected':''}>${esc(i.nome)} (${fmtR$4(i.custoMedida)}/${esc(i.medida)})</option>`).join('');
 }
 
 // Options for a produto's item rows: insumos AND other produtos (so a Combo
 // can be built from Lanches/Bebidas already cadastrados). `excludeId` keeps a
-// product from referencing itself. Só mostra insumos-Ingrediente aqui —
+// product from referencing itself. Só mostra insumos que NÃO são embalagem —
 // embalagem tem sua própria lista, mais abaixo no formulário do produto.
 function itemOptions(selectedTipo, selectedRefId, excludeId){
-  const insumosHtml = state.insumos.filter(i=>(i.categoria||'Ingrediente')==='Ingrediente').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))
+  const insumosHtml = state.insumos.filter(i=>!insumoEhEmbalagem(i)).slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))
     .map(i=>`<option value="insumo:${i.id}" ${selectedTipo!=='produto'&&i.id===selectedRefId?'selected':''}>${esc(i.nome)} (${fmtR$4(i.custoMedida)}/${esc(i.medida)})</option>`).join('');
   const produtosHtml = state.produtos.slice().filter(p=>p.id!==excludeId).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))
     .map(p=>{ const c = custoProduto(p); return `<option value="produto:${p.id}" ${selectedTipo==='produto'&&p.id===selectedRefId?'selected':''}>${esc(p.nome)} · ${esc(p.tipo)} (${fmtR$(c.custoPorUnidade)}/un)</option>`; }).join('');
@@ -2103,7 +2596,7 @@ function openProdutoForm(id){
     }
     wrap.innerHTML = embalagens.map((it,idx)=>`
       <div class="item-row" data-idx="${idx}">
-        <select class="emb-ref">${'<option value="">Selecione...</option>'+insumoOptions(it.refId, 'Embalagem')}</select>
+        <select class="emb-ref">${'<option value="">Selecione...</option>'+insumoOptions(it.refId, true)}</select>
         <input class="emb-qtde" type="number" step="0.01" placeholder="Qtde" value="${it.qtde||''}">
         <span class="num emb-custo muted" style="font-size:12px;"></span>
         <button class="remove-item-btn" title="Remover">✕</button>
@@ -3348,16 +3841,14 @@ function renderVendasResumo(){
   wireFiltroSelect('vendasCatSelect', v=>{ vendasCategoriaFilter=v; renderVendasResumo(); });
 }
 
-// ===================== IMPORTAR COMPRAS (do app Controle de Compras) =====================
-// Maps the "unidade" vocabulary used by the compras app to our insumo model
-// (unidQuantoVem = purchase unit, medida = recipe-usage unit).
-// Which units make sense to register a purchase in, and how to convert the
-// purchased quantity into the "quanto vem" field of an insumo (which is always
-// expressed in the SAME unit as unidQuantoVem: kg→"QUILO", litro→"LITRO" etc).
-// Getting this conversion right matters a lot: the app recomputes custoMedida
-// from precoCompra÷quantoVem on every load, so if quantoVem is left in the
-// wrong unit (e.g. 300 grams saved as "300 QUILO"), the cost silently becomes
-// wrong the next time the page loads — not just at import time.
+// ===================== VÍNCULO COM O CONTROLE DE COMPRAS =====================
+// Tela de conferência usada durante a importação única do histórico (ver
+// importarHistoricoControleCompras, lá em cima, perto da inicialização do
+// Firebase) — só aparece quando existe algo sem dono claro pra resolver.
+//
+// Mapeia o vocabulário de "unidade" do Controle de Compras (kg, litro,
+// pacote...) para o modelo de insumo do Painel (unidQuantoVem = unidade de
+// compra, medida = unidade de uso na receita).
 const UNIDADE_COMPRAS_MAP = {
   'kg':      {unidQuantoVem:'QUILO',   medida:'Grama',   paraQuantoVem: q=>q},
   'g':       {unidQuantoVem:'QUILO',   medida:'Grama',   paraQuantoVem: q=>q/1000},
@@ -3370,161 +3861,103 @@ const UNIDADE_COMPRAS_MAP = {
   'botijão': {unidQuantoVem:'UNIDADE', medida:'Unidade', paraQuantoVem: q=>q},
 };
 
-let pendingComprasImport = null;
-
-function openImportComprasPicker(){
-  const input = document.createElement('input');
-  input.type = 'file'; input.accept = '.json';
-  input.addEventListener('change', e=>{
-    if(e.target.files[0]) handleComprasFile(e.target.files[0]);
-  });
-  input.click();
+// A compra mais recente, no histórico EXTERNO (Controle de Compras), pra um
+// item do catálogo — usado só pra dar contexto na tela de revisão abaixo,
+// antes de importar (depois de importado, quem manda é ultimaCompraDoInsumo,
+// que olha state.compras nativo).
+function ultimaCompraExternaDoItem(catalogoId){
+  const doItem = comprasExternas.filter(c=>c.itemId===catalogoId);
+  if(doItem.length===0) return null;
+  return doItem.slice().sort((a,b)=>(b.data||'').localeCompare(a.data||''))[0];
 }
 
-function handleComprasFile(file){
-  const reader = new FileReader();
-  reader.onload = (e)=>{
-    try{
-      const data = JSON.parse(e.target.result);
-      if(!data.compras || !Array.isArray(data.compras)){ toast('Arquivo inválido — exporte pelo app de Controle de Compras.'); return; }
-      pendingComprasImport = parseComprasImport(data);
-      renderComprasImportReview();
-    }catch(err){
-      console.error(err);
-      toast('Não consegui ler este arquivo.');
-    }
-  };
-  reader.readAsText(file);
+// Itens do catálogo de compras que ainda não foram ligados a nenhum insumo.
+function itensCompraSemVinculo(){
+  return catalogoCompras.filter(item=>!state.insumos.some(i=>i.vinculoCompraId===item.id));
 }
 
-// Aggregate purchases by item name and compute a weighted average unit price
-// (total paid ÷ total quantity) — so a single cheap or expensive purchase
-// doesn't distort the ingredient's cost on its own.
-function parseComprasImport(data){
-  const agg = {};
-  data.compras.forEach(c=>{
-    const norm = normalizeNome(c.itemNome);
-    if(!agg[norm]) agg[norm] = {nome:c.itemNome, unidade:c.unidade, quantidade:0, valorPago:0, compras:0};
-    agg[norm].quantidade += c.quantidade||0;
-    agg[norm].valorPago += c.valorPago||0;
-    agg[norm].compras += 1;
-  });
-  const itens = Object.keys(agg).map(norm=>{
-    const a = agg[norm];
-    const unidMap = UNIDADE_COMPRAS_MAP[a.unidade] || {unidQuantoVem:'UNIDADE', medida:'Unidade', paraQuantoVem:q=>q};
-    const quantoVemConvertido = unidMap.paraQuantoVem(a.quantidade);
-    const fator = fatorConversao(unidMap.unidQuantoVem, unidMap.medida);
-    const custoMedidaNovo = quantoVemConvertido>0 ? (a.valorPago/quantoVemConvertido)/fator : 0;
-    const insumoMatch = state.insumos.find(i=>normalizeNome(i.nome)===norm && i.tipo==='Comprado');
-    return {
-      norm, nome:a.nome, unidadeOriginal:a.unidade, quantidade:a.quantidade, quantoVemConvertido, valorPago:a.valorPago,
-      numCompras:a.compras, unidMap, fator, custoMedidaNovo,
-      insumoId: insumoMatch ? insumoMatch.id : null
-    };
-  }).sort((a,b)=>b.valorPago-a.valorPago);
-  return {periodo: data.exportadoEm, itens};
+function abrirRevisaoVinculoCompras(){
+  renderRevisaoVinculoCompras();
 }
 
-function renderComprasImportReview(){
-  if(!pendingComprasImport){ closeModal(); return; }
-  const itens = pendingComprasImport.itens;
+function renderRevisaoVinculoCompras(){
+  const pendentes = itensCompraSemVinculo();
+  if(pendentes.length===0){
+    openModal(`
+      <div class="modal-head"><h3>Vincular Compras</h3><button class="modal-close" id="mClose">&times;</button></div>
+      <div class="modal-body">
+        <div class="field-help">Todos os itens do Controle de Compras já estão ligados a um insumo. ✅</div>
+      </div>
+      <div class="modal-foot"><button class="btn btn-primary" id="mFechar">Fechar</button></div>
+    `);
+    document.getElementById('mClose').addEventListener('click', closeModal);
+    document.getElementById('mFechar').addEventListener('click', closeModal);
+    return;
+  }
   openModal(`
-    <div class="modal-head"><h3>Importar compras</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-head"><h3>Vincular Compras</h3><button class="modal-close" id="mClose">&times;</button></div>
     <div class="modal-body">
       <div class="field-help" style="margin-bottom:12px;">
-        ${itens.length} itens comprados no arquivo. Para cada um, o custo por medida é recalculado como a <b>média ponderada</b> das compras importadas (total pago ÷ total comprado) — não a última compra isolada. Só o preço de compra do insumo é ajustado; a quantidade de referência ("quanto vem") que você já tinha cadastrado não muda. Vincule os itens não reconhecidos automaticamente.
+        ${pendentes.length} item(ns) do Controle de Compras ainda não tem um insumo correspondente aqui no Painel. Ligue cada um a um insumo já existente, ou crie um novo — depois de confirmar, o histórico de compras desse item é importado pro Painel e o custo do insumo já sai atualizado.
       </div>
-      <div id="comprasRows"></div>
+      <div id="vinculoRows">${pendentes.map(item=>{
+        const ultima = ultimaCompraExternaDoItem(item.id);
+        return `
+        <div class="cost-line" data-catalogo-id="${item.id}" style="grid-template-columns:1.3fr 1.3fr auto; align-items:center;">
+          <div>
+            <div style="font-weight:600;">${esc(item.nome)} <span class="muted" style="font-weight:400;">(${esc(item.unidade)})</span></div>
+            ${ultima?`<div class="muted" style="font-size:11.5px;">última compra: ${fmtNum(ultima.quantidade)} ${esc(ultima.unidade)} por ${fmtR$(ultima.valorPago)}</div>`:`<div class="muted" style="font-size:11.5px;">sem compras registradas ainda</div>`}
+          </div>
+          <select class="vinculo-select">
+            <option value="">Selecione um insumo...</option>
+            ${state.insumos.filter(i=>i.tipo==='Comprado').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(i=>`<option value="${i.id}">${esc(i.nome)}</option>`).join('')}
+          </select>
+          <button class="btn btn-ghost btn-sm vinculo-criar-novo" title="Criar um insumo novo com este nome">+ Novo</button>
+        </div>
+      `;}).join('')}</div>
     </div>
     <div class="modal-foot">
       <button class="btn btn-ghost" id="mCancel">Cancelar</button>
-      <button class="btn btn-primary" id="mConfirm">Aplicar aos insumos</button>
+      <button class="btn btn-primary" id="mSave">Confirmar e importar</button>
     </div>
   `);
-  const wrap = document.getElementById('comprasRows');
-  wrap.innerHTML = itens.map((it,idx)=>{
-    const insumoAtual = it.insumoId ? getInsumo(it.insumoId) : null;
-    return `
-    <div class="map-row" data-idx="${idx}" style="grid-template-columns:1.3fr 1fr 90px auto; ${it.ignorado?'opacity:.5;':''}">
-      <div>
-        <div style="font-weight:600;">${esc(it.nome)}</div>
-        <div class="muted" style="font-size:11px;">${fmtNum(it.quantidade)} ${esc(it.unidadeOriginal)} · ${it.numCompras} compra(s) · total ${fmtR$(it.valorPago)}</div>
-      </div>
-      <select class="ci-select">
-        <option value="__ignorar__" ${it.ignorado?'selected':''}>Ignorar este item</option>
-        <option value="" ${!it.ignorado && !it.insumoId?'selected':''}>Criar novo insumo</option>
-        ${state.insumos.filter(i=>i.tipo==='Comprado').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(i=>`<option value="${i.id}" ${!it.ignorado && i.id===it.insumoId?'selected':''}>${esc(i.nome)}</option>`).join('')}
-      </select>
-      <div style="text-align:right; font-size:12.5px;">
-        ${it.ignorado ? '<span class="muted">será ignorado</span>' : insumoAtual ? `${fmtR$4(insumoAtual.custoMedida)} →<br><b>${fmtR$4(it.custoMedidaNovo)}</b>/${esc(it.unidMap.medida)}` : `<b>${fmtR$4(it.custoMedidaNovo)}</b>/${esc(it.unidMap.medida)}`}
-      </div>
-      <span></span>
-    </div>`;
-  }).join('');
-  wrap.querySelectorAll('.ci-select').forEach(sel=>{
-    sel.addEventListener('change', e=>{
-      const row = e.target.closest('.map-row');
-      const idx = +row.dataset.idx;
-      const it = pendingComprasImport.itens[idx];
-      if(e.target.value==='__ignorar__'){
-        it.ignorado = true;
-        it.insumoId = null;
-      }else{
-        it.ignorado = false;
-        it.insumoId = e.target.value || null;
-      }
-      // Update just this row in place — avoids rebuilding the whole list
-      // (and losing scroll position) on every single selection.
-      const insumoAtual = it.insumoId ? getInsumo(it.insumoId) : null;
-      row.style.opacity = it.ignorado ? '.5' : '';
-      row.querySelector('div[style*="text-align:right"]').innerHTML = it.ignorado
-        ? '<span class="muted">será ignorado</span>'
-        : (insumoAtual ? `${fmtR$4(insumoAtual.custoMedida)} →<br><b>${fmtR$4(it.custoMedidaNovo)}</b>/${esc(it.unidMap.medida)}` : `<b>${fmtR$4(it.custoMedidaNovo)}</b>/${esc(it.unidMap.medida)}`);
-    });
-  });
-  document.getElementById('mClose').addEventListener('click', ()=>{ pendingComprasImport=null; closeModal(); });
-  document.getElementById('mCancel').addEventListener('click', ()=>{ pendingComprasImport=null; closeModal(); });
-  document.getElementById('mConfirm').addEventListener('click', confirmarImportacaoCompras);
-}
-
-function confirmarImportacaoCompras(){
-  if(!pendingComprasImport) return;
-  let atualizados=0, criados=0, ignorados=0;
-  pendingComprasImport.itens.forEach(it=>{
-    if(it.ignorado){ ignorados++; return; }
-    if(it.insumoId){
-      const ins = getInsumo(it.insumoId);
-      if(!ins) return;
-      // Keep "quanto vem" (the reference purchase size, e.g. "1 QUILO") exactly
-      // as the person already set it — only the price for that same reference
-      // quantity is updated, so the record still reads naturally (no odd
-      // fractional quantities appearing from a specific delivery's size).
-      const fatorIns = fatorConversao(ins.unidQuantoVem, ins.medida);
-      ins.precoCompra = Math.round(it.custoMedidaNovo*(ins.quantoVem||1)*fatorIns*100)/100;
-      ins.custoMedida = it.custoMedidaNovo;
-      delete ins.naoCadastrado;
-      touchMeta(ins);
-      atualizados++;
-    }else{
-      // New insumo: no prior reference size to preserve, so use a clean "1"
-      // (e.g. "1 QUILO") as the reference and price it accordingly.
-      const fator = fatorConversao(it.unidMap.unidQuantoVem, it.unidMap.medida);
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mCancel').addEventListener('click', closeModal);
+  document.querySelectorAll('.vinculo-criar-novo').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const row = btn.closest('[data-catalogo-id]');
+      const catalogoId = row.dataset.catalogoId;
+      const item = catalogoCompras.find(c=>c.id===catalogoId);
+      const unidMap = UNIDADE_COMPRAS_MAP[item.unidade] || {unidQuantoVem:'UNIDADE', medida:'Unidade'};
       const novo = {
-        id: uid('ins'), nome: it.nome, tipo:'Comprado',
-        precoCompra: Math.round(it.custoMedidaNovo*fator*100)/100, quantoVem: 1,
-        unidQuantoVem: it.unidMap.unidQuantoVem, medida: it.unidMap.medida,
-        custoMedida: it.custoMedidaNovo, recipeId:null
+        id: uid('ins'), nome: item.nome, tipo:'Comprado', categoria:'Outros',
+        precoCompra:0, quantoVem:1, unidQuantoVem: unidMap.unidQuantoVem, medida: unidMap.medida,
+        custoMedida:0, recipeId:null, vinculoCompraId: catalogoId,
       };
       touchMeta(novo);
       state.insumos.push(novo);
-      criados++;
-    }
+      importarHistoricoDeCompras();
+      scheduleSave();
+      renderRevisaoVinculoCompras();
+      toast(`Insumo "${item.nome}" criado e vinculado`);
+    });
   });
-  pendingComprasImport = null;
-  scheduleSave();
-  closeModal();
-  renderAll();
-  toast(`${atualizados} insumo(s) atualizado(s), ${criados} novo(s) criado(s)${ignorados?`, ${ignorados} ignorado(s)`:''}`);
+  document.getElementById('mSave').addEventListener('click', ()=>{
+    let vinculados = 0;
+    document.querySelectorAll('#vinculoRows [data-catalogo-id]').forEach(row=>{
+      const select = row.querySelector('.vinculo-select');
+      if(!select.value) return;
+      const ins = getInsumo(select.value);
+      if(ins){ ins.vinculoCompraId = row.dataset.catalogoId; vinculados++; }
+    });
+    if(vinculados===0){ toast('Selecione ao menos um insumo, ou crie um novo'); return; }
+    const n = importarHistoricoDeCompras();
+    scheduleSave();
+    closeModal();
+    recalcBases();
+    renderAll();
+    toast(`${vinculados} item(ns) vinculado(s), ${n} compra(s) importada(s)`);
+  });
 }
 
 // ===================== COLABORADORES TAB =====================
@@ -3784,8 +4217,8 @@ function openUserForm(){
     <div class="modal-head"><h3>Adicionar pessoa</h3><button class="modal-close" id="mClose">&times;</button></div>
     <div class="modal-body">
       <div class="field" style="margin-bottom:10px;"><label>Nome</label><input id="u_nome" placeholder="Ex: João"></div>
-      <div class="field" style="margin-bottom:10px;"><label>Usuário (login)</label><input id="u_user" placeholder="Ex: joao"></div>
-      <div class="field" style="margin-bottom:10px;"><label>Senha</label><input id="u_pass" type="password" placeholder="Mínimo 4 caracteres"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Usuário (login)</label><input id="u_user" placeholder="Ex: joao" autocomplete="off"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Senha</label><input id="u_pass" type="password" placeholder="Mínimo 4 caracteres" autocomplete="off"></div>
       <div class="field" style="margin-bottom:10px;">
         <label>Pergunta de segurança (para recuperar acesso)</label>
         <select id="u_pergunta">${PERGUNTAS_SEGURANCA.map(p=>`<option>${esc(p)}</option>`).join('')}</select>
@@ -3823,7 +4256,7 @@ function resetPassword(id){
   openModal(`
     <div class="modal-head"><h3>Redefinir senha de ${esc(u.nome)}</h3><button class="modal-close" id="mClose">&times;</button></div>
     <div class="modal-body">
-      <div class="field" style="margin-bottom:10px;"><label>Nova senha</label><input id="rp_pass" type="password" placeholder="Mínimo 4 caracteres"></div>
+      <div class="field" style="margin-bottom:10px;"><label>Nova senha</label><input id="rp_pass" type="password" placeholder="Mínimo 4 caracteres" autocomplete="off"></div>
       <div class="divider"></div>
       <div class="field-help" style="margin-bottom:10px;">${u.pergunta?'Pergunta de segurança já configurada — pode atualizar abaixo se quiser.':'Este usuário ainda não tem pergunta de segurança — vale configurar agora para permitir recuperação de acesso no futuro.'}</div>
       <div class="field" style="margin-bottom:10px;">
@@ -4010,6 +4443,7 @@ function renderAll(){
   snapshotPrecosSugeridos();
   renderResumo();
   renderPendencias();
+  renderCompras();
   renderInsumos();
   renderBases();
   renderProdutos();
