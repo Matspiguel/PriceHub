@@ -61,6 +61,7 @@ Objetivo maior: Custos fixos → Compras e pagamentos → Conciliação → Insu
 
 - [x] **Ler Nota (Foto)** — portado do Controle de Compras: tira foto da nota fiscal, a IA (Claude) lê os itens e devolve pra revisão antes de confirmar. Chave da API Anthropic salva junto com os dados do Painel (BYOK — cada foto lida consome créditos da conta Anthropic do usuário).
 - [x] Lista de Compras — lista em branco preenchida durante a compra, com total rodando, valor opcional por item (pode completar depois), comparação com o valor conferido no caixa, e confirmação que gera uma compra por item.
+- [x] **Resumo de Gastos** — visão que junta insumo e não-insumo (lê de Contas a Pagar), com ranking por categoria/fornecedor e curva ABC dos dois.
 - [ ] Ligar Contas a Receber automaticamente às vendas importadas (hoje é lançamento manual)
 - [ ] Automação: gerar Contas a Pagar dos custos fixos recorrentes automaticamente (hoje é manual)
 - [ ] Firebase Auth de verdade (planejado junto com o multi-tenant)

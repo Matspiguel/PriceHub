@@ -538,6 +538,7 @@ tbody tr:hover{background:var(--surface-2);}
           <button class="tab-btn" data-tab="contaspagar">Contas a Pagar</button>
           <button class="tab-btn" data-tab="contasreceber">Contas a Receber</button>
           <button class="tab-btn" data-tab="conciliacao">Conciliação</button>
+          <button class="tab-btn" data-tab="resumogastos">Resumo de Gastos</button>
           <button class="tab-btn" data-tab="dre">DRE</button>
           <button class="tab-btn" data-tab="custofixo">Custos Fixos &amp; Var.</button>
         </div>
@@ -576,6 +577,7 @@ tbody tr:hover{background:var(--surface-2);}
     <div id="panel-contaspagar" class="panel"></div>
     <div id="panel-contasreceber" class="panel"></div>
     <div id="panel-conciliacao" class="panel"></div>
+    <div id="panel-resumogastos" class="panel"></div>
     <div id="panel-dre" class="panel"></div>
     <div id="panel-insumos" class="panel"></div>
     <div id="panel-bases" class="panel"></div>
@@ -4757,6 +4759,91 @@ function deleteFornecedor(id){
   });
 }
 
+// ===================== RESUMO DE GASTOS =====================
+// Junta insumo e não-insumo numa análise só: toda compra já gera um
+// lançamento em Contas a Pagar (categoria "Compra de insumo"), então esse
+// resumo lê direto de lá — não importa se o gasto veio de uma compra de
+// insumo ou de um lançamento avulso (aluguel, manutenção, imposto...).
+let resumoGastosInicio = '';
+let resumoGastosFim = '';
+
+function renderResumoGastos(){
+  const el = document.getElementById('panel-resumogastos');
+  const hoje = todayISO();
+  if(!resumoGastosInicio) resumoGastosInicio = hoje.slice(0,8)+'01';
+  if(!resumoGastosFim) resumoGastosFim = hoje;
+
+  const noPeriodo = state.contasPagar.filter(c=>c.dataVencimento>=resumoGastosInicio && c.dataVencimento<=resumoGastosFim);
+  const pagos = noPeriodo.filter(c=>c.status==='Pago');
+  const pendentes = noPeriodo.filter(c=>c.status!=='Pago');
+  const totalPago = pagos.reduce((s,c)=>s+(c.valor||0),0);
+  const totalPendente = pendentes.reduce((s,c)=>s+(c.valor||0),0);
+  const totalInsumo = pagos.filter(c=>c.categoria==='Compra de insumo').reduce((s,c)=>s+(c.valor||0),0);
+  const totalOutros = totalPago - totalInsumo;
+
+  const porCategoria = {};
+  pagos.forEach(c=>{ porCategoria[c.categoria] = (porCategoria[c.categoria]||0) + (c.valor||0); });
+  const rankingCategoria = Object.entries(porCategoria).map(([nome,valor])=>({nome,valor})).sort((a,b)=>b.valor-a.valor);
+
+  const porFornecedor = {};
+  pagos.forEach(c=>{
+    const forn = state.fornecedores.find(f=>f.id===c.fornecedorId);
+    const nome = forn ? forn.nome : 'Sem fornecedor';
+    porFornecedor[nome] = (porFornecedor[nome]||0) + (c.valor||0);
+  });
+  const rankingFornecedor = Object.entries(porFornecedor).map(([nome,valor])=>({nome,valor})).sort((a,b)=>b.valor-a.valor);
+
+  const abcCategoria = curvaABC(rankingCategoria);
+  const abcFornecedor = curvaABC(rankingFornecedor);
+
+  el.innerHTML = `
+    <div class="section-head">
+      <div>
+        <h2>Resumo de Gastos</h2>
+        <p>Todo gasto do período — insumo ou não — num só lugar. Vem direto de Contas a Pagar, então cobre compras e lançamentos avulsos (aluguel, imposto, manutenção...) juntos.</p>
+      </div>
+    </div>
+    <div class="field-row" style="margin-bottom:14px;">
+      <div class="field">
+        <label>Período — início</label>
+        <input id="rg_inicio" type="date" value="${resumoGastosInicio}">
+      </div>
+      <div class="field">
+        <label>Período — fim</label>
+        <input id="rg_fim" type="date" value="${resumoGastosFim}">
+      </div>
+    </div>
+
+    <div class="kpi-grid" style="margin-bottom:20px;">
+      <div class="kpi-card"><div class="kpi-icon c-accent">${ICON.dollar}</div><div class="label">Total pago no período</div><div class="value" style="font-size:19px;">${fmtR$(totalPago)}</div><div class="sub">${pagos.length} lançamento(s)</div></div>
+      <div class="kpi-card"><div class="kpi-icon c-violet">${ICON.tag}</div><div class="label">Insumo vs. resto</div><div class="value" style="font-size:16px;">${fmtR$(totalInsumo)} / ${fmtR$(totalOutros)}</div><div class="sub">Compra de insumo / demais categorias</div></div>
+      <div class="kpi-card"><div class="kpi-icon c-amber">${ICON.chart}</div><div class="label">Ainda em aberto no período</div><div class="value" style="font-size:19px;">${fmtR$(totalPendente)}</div><div class="sub">${pendentes.length} lançamento(s) pendente(s)/atrasado(s)</div></div>
+    </div>
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:20px;" id="rgGrids">
+      <div>
+        <div class="subhead" style="margin-bottom:10px;">Onde o dinheiro foi (categoria)</div>
+        <div class="table-wrap">${rankingSimplesTable(rankingCategoria, totalPago)}</div>
+      </div>
+      <div>
+        <div class="subhead" style="margin-bottom:10px;">Onde o dinheiro foi (fornecedor)</div>
+        <div class="table-wrap">${rankingSimplesTable(rankingFornecedor.slice(0,10), totalPago)}</div>
+      </div>
+    </div>
+
+    <div class="subhead" style="margin-bottom:2px;">Curva ABC por categoria</div>
+    <div class="field-help" style="margin-bottom:10px;">Onde vale a pena focar esforço de redução de custo — classe A concentra a maior fatia do gasto.</div>
+    <div class="table-wrap" style="margin-bottom:20px;">${curvaABCTable(abcCategoria)}</div>
+
+    <div class="subhead" style="margin-bottom:2px;">Curva ABC por fornecedor</div>
+    <div class="table-wrap">${curvaABCTable(abcFornecedor)}</div>
+  `;
+  const grids = document.getElementById('rgGrids');
+  if(window.innerWidth < 720) grids.style.gridTemplateColumns = '1fr';
+  document.getElementById('rg_inicio').addEventListener('change', e=>{ resumoGastosInicio=e.target.value; renderResumoGastos(); });
+  document.getElementById('rg_fim').addEventListener('change', e=>{ resumoGastosFim=e.target.value; renderResumoGastos(); });
+}
+
 // ===================== CONTAS A PAGAR =====================
 // Toda saída de dinheiro passa por aqui: compras (à vista já nascem pagas, a
 // prazo geram parcelas em aberto), custos fixos recorrentes, e lançamentos
@@ -6074,6 +6161,7 @@ function renderAll(){
   renderContasPagar();
   renderContasReceber();
   renderConciliacao();
+  renderResumoGastos();
   renderDRE();
   renderInsumos();
   renderBases();
