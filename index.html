@@ -2329,9 +2329,42 @@ async function lerNotaComIA(){
   }
 }
 
+// Tenta buscar a chave da API salva pelo antigo Controle de Compras, direto
+// do Firestore (mesmo banco, coleção `configuracoes`, documento `geral`).
+// `manual=true` quando veio de um clique no botão (mostra os toasts de
+// aviso); quando é a tentativa automática (silenciosa), só avisa se achar.
+let tentouBuscarChaveAntigaAutomatico = false;
+async function buscarChaveAntigaDoControleDeCompras(manual){
+  if(manual) toast('Buscando chave no Controle de Compras...');
+  try{
+    const doc = await db.collection('configuracoes').doc('geral').get();
+    const dados = doc.exists ? doc.data() : null;
+    const chave = dados && (dados.apiKey || dados.anthropicApiKey);
+    if(!chave){
+      if(manual) toast('Não encontrei nenhuma chave salva lá — digite a sua manualmente.');
+      return false;
+    }
+    if(!state.configuracoes) state.configuracoes = {};
+    state.configuracoes.anthropicApiKey = chave;
+    editingApiKeyNota = false;
+    scheduleSave();
+    renderLerNota();
+    toast('Chave importada do Controle de Compras');
+    return true;
+  }catch(e){
+    console.error(e);
+    if(manual) toast('Não consegui buscar a chave — configure manualmente.');
+    return false;
+  }
+}
+
 function renderLerNota(){
   const el = document.getElementById('panel-lernota');
   const apiKey = (state.configuracoes && state.configuracoes.anthropicApiKey) || '';
+  if(!apiKey && !tentouBuscarChaveAntigaAutomatico){
+    tentouBuscarChaveAntigaAutomatico = true;
+    buscarChaveAntigaDoControleDeCompras(false);
+  }
   const insumosComprados = state.insumos.filter(i=>i.tipo==='Comprado').slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
   const insumoOptionsNota = (selectedId)=>insumosComprados.map(i=>`<option value="${i.id}" ${i.id===selectedId?'selected':''}>${esc(i.nome)}</option>`).join('') + `<option value="__novo__">+ Cadastrar novo insumo...</option>`;
 
@@ -2355,8 +2388,9 @@ function renderLerNota(){
             <label>Chave da API Anthropic (Claude)</label>
             <input type="password" id="lnApiKey" placeholder="sk-ant-...">
           </div>
-          <div style="margin-top:8px; display:flex; gap:8px;">
+          <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
             <button class="btn btn-ghost btn-sm" id="btnSalvarApiKey">Salvar chave</button>
+            <button class="btn btn-ghost btn-sm" id="btnBuscarChaveAntiga">🔗 Buscar chave do Controle de Compras</button>
             ${apiKey?`<button class="btn btn-ghost btn-sm" id="btnCancelarApiKey">Cancelar</button>`:''}
           </div>
         `}
@@ -2417,6 +2451,8 @@ function renderLerNota(){
     renderLerNota();
     toast('Chave salva');
   });
+  const btnBuscarChaveAntiga = document.getElementById('btnBuscarChaveAntiga');
+  if(btnBuscarChaveAntiga) btnBuscarChaveAntiga.addEventListener('click', ()=>buscarChaveAntigaDoControleDeCompras(true));
 
   if(reviewItemsNota.length>0){
     document.getElementById('lnData').addEventListener('change', e=>{ reviewDataNota = e.target.value; });
