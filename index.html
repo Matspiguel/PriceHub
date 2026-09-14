@@ -2339,7 +2339,7 @@ async function buscarChaveAntigaDoControleDeCompras(manual){
   try{
     const doc = await db.collection('configuracoes').doc('geral').get();
     const dados = doc.exists ? doc.data() : null;
-    const chave = dados && (dados.apiKey || dados.anthropicApiKey);
+    const chave = dados && (dados.apiKey || dados.anthropicApiKey) && String(dados.apiKey || dados.anthropicApiKey).trim();
     if(!chave){
       if(manual) toast('Não encontrei nenhuma chave salva lá — digite a sua manualmente.');
       return false;
