@@ -1839,6 +1839,14 @@ function renderCompraTable(){
 // Compara o preço por unidade dessa compra com a compra anterior do mesmo
 // insumo (excluindo ela própria, se for edição) — usado pra avisar quando um
 // insumo subiu de preço acima do normal.
+// Preço por unidade de compra (kg, litro, unidade...) — usado tanto em
+// Compras quanto em Lista de Compras, pra conferir na hora se o valor bate
+// com a balança/etiqueta do mercado.
+function precoPorUnidadeTexto(quantidade, valorPago, unidade){
+  if(!quantidade || !valorPago) return '—';
+  return `${fmtR$(valorPago/quantidade)} / ${esc((unidade||'unidade').toLowerCase())}`;
+}
+
 function calcularVariacaoPreco(insumoId, quantidade, valorPago, excluirCompraId){
   if(!quantidade) return null;
   const anteriores = state.compras.filter(c=>c.insumoId===insumoId && c.id!==excluirCompraId);
@@ -1890,6 +1898,7 @@ function openCompraForm(id){
           </select>
         </div>
       </div>
+      <div id="precoUnitarioCompra" class="field-help" style="margin-bottom:10px;"></div>
       <div id="alertaVariacao"></div>
       <div class="divider"></div>
       <div class="subhead">Pagamento</div>
@@ -1933,6 +1942,14 @@ function openCompraForm(id){
     const insumoId = document.getElementById('f_insumo').value;
     const quantidade = parseFloat(document.getElementById('f_qtde').value)||0;
     const valorPago = parseFloat(document.getElementById('f_valor').value)||0;
+    const precoBox = document.getElementById('precoUnitarioCompra');
+    const ins = getInsumo(insumoId);
+    if(quantidade>0 && valorPago>0){
+      const unidade = ins ? ins.unidQuantoVem : '';
+      precoBox.innerHTML = `<b style="color:var(--ink);">${precoPorUnidadeTexto(quantidade, valorPago, unidade)}</b> — confira na balança/etiqueta antes de salvar.`;
+    }else{
+      precoBox.innerHTML = '';
+    }
     const box = document.getElementById('alertaVariacao');
     if(!insumoId || !quantidade || !valorPago){ box.innerHTML=''; return; }
     const variacao = calcularVariacaoPreco(insumoId, quantidade, valorPago, id);
@@ -2072,7 +2089,7 @@ function renderListaCompras(){
     </div>
 
     <div class="subhead" style="margin-bottom:8px;">Adicionar item</div>
-    <div class="field-row" style="grid-template-columns:2fr 1fr 1fr auto; align-items:end; margin-bottom:16px;">
+    <div class="field-row" style="grid-template-columns:2fr 1fr 1fr auto; align-items:end; margin-bottom:6px;">
       <div class="field">
         <label>Insumo</label>
         <select id="lc_insumo">
@@ -2091,11 +2108,12 @@ function renderListaCompras(){
       </div>
       <button class="btn btn-primary" id="btnAddItemLista">+ Adicionar</button>
     </div>
+    <div id="lc_precoUnitarioPreview" class="field-help" style="margin-bottom:16px;"></div>
 
     ${lista.itens.length>0 ? `
     <div class="table-wrap" style="margin-bottom:16px;">
       <table>
-        <thead><tr><th>Insumo</th><th>Quantidade</th><th>Valor</th><th></th></tr></thead>
+        <thead><tr><th>Insumo</th><th>Quantidade</th><th>Valor</th><th>Preço/unidade</th><th></th></tr></thead>
         <tbody>
           ${lista.itens.map((it,idx)=>{
             const ins = getInsumo(it.insumoId);
@@ -2103,6 +2121,7 @@ function renderListaCompras(){
               <td>${ins?esc(ins.nome):'<span class="muted">(insumo removido)</span>'}</td>
               <td><input class="lc-item-qtde" type="number" step="0.01" min="0" value="${it.quantidade}" style="width:90px;"></td>
               <td><input class="lc-item-valor" type="number" step="0.01" min="0" value="${it.valorPago||''}" placeholder="—" style="width:100px;"></td>
+              <td class="lc-item-precounit muted num" style="font-size:12.5px;">${precoPorUnidadeTexto(it.quantidade, it.valorPago, ins?ins.unidQuantoVem:'')}</td>
               <td><button class="remove-item-btn lc-item-remove" title="Remover">✕</button></td>
             </tr>`;
           }).join('')}
@@ -2162,16 +2181,33 @@ function renderListaCompras(){
     scheduleSave();
     renderListaCompras();
   });
+  function atualizarPreviewPrecoAdicionar(){
+    const insumoSel = document.getElementById('lc_insumo');
+    const insSel = insumoSel && insumoSel.value!=='__novo__' ? getInsumo(insumoSel.value) : null;
+    const quantidade = parseFloat(document.getElementById('lc_qtde').value)||0;
+    const valorPago = parseFloat(document.getElementById('lc_valor').value)||0;
+    const box = document.getElementById('lc_precoUnitarioPreview');
+    box.innerHTML = (quantidade>0 && valorPago>0) ? `<b style="color:var(--ink);">${precoPorUnidadeTexto(quantidade, valorPago, insSel?insSel.unidQuantoVem:'')}</b>` : '';
+  }
+  document.getElementById('lc_insumo').addEventListener('change', atualizarPreviewPrecoAdicionar);
+  document.getElementById('lc_qtde').addEventListener('input', atualizarPreviewPrecoAdicionar);
+  document.getElementById('lc_valor').addEventListener('input', atualizarPreviewPrecoAdicionar);
   document.querySelectorAll('#panel-listacompras .lc-item-qtde').forEach(inp=>{
     inp.addEventListener('input', e=>{
-      lista.itens[+e.target.closest('tr').dataset.idx].quantidade = parseFloat(e.target.value)||0;
+      const idx = +e.target.closest('tr').dataset.idx;
+      lista.itens[idx].quantidade = parseFloat(e.target.value)||0;
       scheduleSave();
+      const ins = getInsumo(lista.itens[idx].insumoId);
+      e.target.closest('tr').querySelector('.lc-item-precounit').textContent = precoPorUnidadeTexto(lista.itens[idx].quantidade, lista.itens[idx].valorPago, ins?ins.unidQuantoVem:'');
     });
   });
   document.querySelectorAll('#panel-listacompras .lc-item-valor').forEach(inp=>{
     inp.addEventListener('input', e=>{
-      lista.itens[+e.target.closest('tr').dataset.idx].valorPago = parseFloat(e.target.value)||0;
+      const idx = +e.target.closest('tr').dataset.idx;
+      lista.itens[idx].valorPago = parseFloat(e.target.value)||0;
       scheduleSave();
+      const ins = getInsumo(lista.itens[idx].insumoId);
+      e.target.closest('tr').querySelector('.lc-item-precounit').textContent = precoPorUnidadeTexto(lista.itens[idx].quantidade, lista.itens[idx].valorPago, ins?ins.unidQuantoVem:'');
       renderListaCompras();
     });
   });
@@ -2228,6 +2264,9 @@ let notaImageBase64 = null;
 let notaImageMediaType = null;
 let reviewItemsNota = [];   // [{nomeLido, quantidade, unidadeLida, valorPago, insumoId}]
 let reviewDataNota = '';
+let reviewFornecedorNota = '';
+let reviewFormaPagamentoNota = 'avista';
+let reviewMetodoPagamentoNota = 'PIX';
 let editingApiKeyNota = false;
 
 const PROMPT_LEITURA_NOTA = `Você é um assistente que lê notas fiscais de mercado brasileiras a partir de uma foto.
@@ -2408,21 +2447,39 @@ function renderLerNota(){
     ${reviewItemsNota.length>0 ? `
       <div style="margin-top:22px;">
         <div class="subhead" style="margin-bottom:8px;">Itens encontrados — confira antes de salvar</div>
-        <div class="field" style="max-width:200px; margin-bottom:12px;">
-          <label>Data da compra (nota toda)</label>
-          <input type="date" id="lnData" value="${reviewDataNota}">
+        <div class="field-row" style="grid-template-columns:1fr 1fr 1fr; margin-bottom:12px;">
+          <div class="field">
+            <label>Data da compra (nota toda)</label>
+            <input type="date" id="lnData" value="${reviewDataNota}">
+          </div>
+          <div class="field">
+            <label>Fornecedor</label>
+            <select id="lnFornecedor">
+              <option value="">Sem fornecedor</option>
+              ${state.fornecedores.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(f=>`<option value="${f.id}" ${reviewFornecedorNota===f.id?'selected':''}>${esc(f.nome)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>Método de pagamento</label>
+            <select id="lnMetodoPagamento">
+              ${METODOS_PAGAMENTO.map(m=>`<option value="${esc(m)}" ${reviewMetodoPagamentoNota===m?'selected':''}>${esc(m)}</option>`).join('')}
+            </select>
+          </div>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Lido na nota</th><th>Insumo</th><th>Quantidade</th><th>Valor pago</th><th></th></tr></thead>
+            <thead><tr><th>Lido na nota</th><th>Insumo</th><th>Quantidade</th><th>Valor pago</th><th>Preço/unidade</th><th></th></tr></thead>
             <tbody>
-              ${reviewItemsNota.map((it,idx)=>`<tr data-idx="${idx}">
+              ${reviewItemsNota.map((it,idx)=>{
+                const insSel = it.insumoId ? getInsumo(it.insumoId) : null;
+                return `<tr data-idx="${idx}">
                 <td>${esc(it.nomeLido)}</td>
                 <td><select class="ln-insumo">${'<option value="">Selecione...</option>'+insumoOptionsNota(it.insumoId)}</select></td>
                 <td><input class="ln-qtde" type="number" step="0.01" min="0" value="${it.quantidade}" style="width:90px;"></td>
                 <td><input class="ln-valor" type="number" step="0.01" min="0" value="${it.valorPago}" style="width:100px;"></td>
+                <td class="ln-precounit muted num" style="font-size:12.5px;">${precoPorUnidadeTexto(it.quantidade, it.valorPago, insSel?insSel.unidQuantoVem:it.unidadeLida)}</td>
                 <td><button class="remove-item-btn ln-remove" title="Remover">✕</button></td>
-              </tr>`).join('')}
+              </tr>`;}).join('')}
             </tbody>
           </table>
         </div>
@@ -2456,6 +2513,8 @@ function renderLerNota(){
 
   if(reviewItemsNota.length>0){
     document.getElementById('lnData').addEventListener('change', e=>{ reviewDataNota = e.target.value; });
+    document.getElementById('lnFornecedor').addEventListener('change', e=>{ reviewFornecedorNota = e.target.value; });
+    document.getElementById('lnMetodoPagamento').addEventListener('change', e=>{ reviewMetodoPagamentoNota = e.target.value; });
     document.querySelectorAll('#panel-lernota .ln-insumo').forEach(sel=>{
       sel.addEventListener('change', e=>{
         const idx = +e.target.closest('tr').dataset.idx;
@@ -2475,10 +2534,20 @@ function renderLerNota(){
       });
     });
     document.querySelectorAll('#panel-lernota .ln-qtde').forEach(inp=>{
-      inp.addEventListener('input', e=>{ reviewItemsNota[+e.target.closest('tr').dataset.idx].quantidade = parseFloat(e.target.value)||0; });
+      inp.addEventListener('input', e=>{
+        const idx = +e.target.closest('tr').dataset.idx;
+        reviewItemsNota[idx].quantidade = parseFloat(e.target.value)||0;
+        const ins = reviewItemsNota[idx].insumoId ? getInsumo(reviewItemsNota[idx].insumoId) : null;
+        e.target.closest('tr').querySelector('.ln-precounit').textContent = precoPorUnidadeTexto(reviewItemsNota[idx].quantidade, reviewItemsNota[idx].valorPago, ins?ins.unidQuantoVem:reviewItemsNota[idx].unidadeLida);
+      });
     });
     document.querySelectorAll('#panel-lernota .ln-valor').forEach(inp=>{
-      inp.addEventListener('input', e=>{ reviewItemsNota[+e.target.closest('tr').dataset.idx].valorPago = parseFloat(e.target.value)||0; });
+      inp.addEventListener('input', e=>{
+        const idx = +e.target.closest('tr').dataset.idx;
+        reviewItemsNota[idx].valorPago = parseFloat(e.target.value)||0;
+        const ins = reviewItemsNota[idx].insumoId ? getInsumo(reviewItemsNota[idx].insumoId) : null;
+        e.target.closest('tr').querySelector('.ln-precounit').textContent = precoPorUnidadeTexto(reviewItemsNota[idx].quantidade, reviewItemsNota[idx].valorPago, ins?ins.unidQuantoVem:reviewItemsNota[idx].unidadeLida);
+      });
     });
     document.querySelectorAll('#panel-lernota .ln-remove').forEach(btn=>{
       btn.addEventListener('click', ()=>{ reviewItemsNota.splice(+btn.closest('tr').dataset.idx,1); renderLerNota(); });
@@ -2494,14 +2563,19 @@ function renderLerNota(){
       const insumosAfetados = new Set();
       reviewItemsNota.forEach(it=>{
         const ins = getInsumo(it.insumoId);
-        state.compras.push({id:uid('compra'), insumoId:it.insumoId, data:reviewDataNota, quantidade:it.quantidade,
-          valorPago:it.valorPago, unidQuantoVem: ins?ins.unidQuantoVem:it.unidadeLida});
+        const compraId = uid('compra');
+        state.compras.push({id:compraId, insumoId:it.insumoId, data:reviewDataNota, quantidade:it.quantidade,
+          valorPago:it.valorPago, unidQuantoVem: ins?ins.unidQuantoVem:it.unidadeLida,
+          fornecedorId: reviewFornecedorNota||null, metodoPagamento: reviewMetodoPagamentoNota, formaPagamento:'avista', totalParcelas:1});
         insumosAfetados.add(it.insumoId);
+        gerarContasPagarDaCompra(compraId, it.valorPago, reviewDataNota, reviewFornecedorNota||null, 'avista', reviewMetodoPagamentoNota, 1, reviewDataNota, ins?ins.nome:it.nomeLido);
       });
       insumosAfetados.forEach(id=>atualizarCustoPelaUltimaCompra(id));
       scheduleSave();
       const n = reviewItemsNota.length;
       reviewItemsNota = [];
+      reviewFornecedorNota = '';
+      reviewMetodoPagamentoNota = 'PIX';
       notaImageBase64 = null;
       notaImageMediaType = null;
       recalcBases();
