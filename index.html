@@ -435,17 +435,17 @@ tbody tr:hover{background:var(--surface-2);}
   #app.ready{flex-direction:column;}
   #sidebar{
     width:100%; height:auto; position:sticky; top:0; z-index:50;
-    flex-direction:row; align-items:center; padding:0; border-right:none; border-bottom:1px solid var(--border);
+    flex-direction:column; align-items:stretch; padding:0; border-right:none; border-bottom:1px solid var(--border);
   }
-  .sidebar-top{padding:12px 14px;}
+  .sidebar-top{padding:10px 14px; display:flex; align-items:center; border-bottom:1px solid var(--border);}
   .brand-name{display:none;}
-  .side-nav{flex-direction:row; overflow-x:auto; padding:8px 8px; flex:1;}
-  .tab-btn{flex-direction:column; gap:3px; font-size:10.5px; padding:7px 10px;}
+  .side-nav{flex-direction:row; overflow-x:auto; padding:8px 8px; flex:none; width:100%;}
+  .tab-btn{flex-direction:column; gap:3px; font-size:10.5px; padding:7px 10px; flex-shrink:0;}
   .tab-btn svg{width:18px;height:18px;}
   .nav-section-label{display:none;}
   .nav-group-header{display:none;}
   .nav-group-body{display:flex !important; flex-direction:row;}
-  .sidebar-bottom{flex-direction:row; align-items:center; border-top:none; border-left:1px solid var(--border); padding:8px 12px;}
+  .sidebar-bottom{flex-direction:row; align-items:center; justify-content:space-between; border-top:1px solid var(--border); border-left:none; padding:8px 12px; width:100%;}
   .sync-pill span:last-child{display:none;}
   .user-pill .u-info{display:none;}
   #main{padding:18px 16px 70px;}
