@@ -1071,9 +1071,10 @@ function abrirMenuLojas(){
     <div class="modal-head"><h3>Trocar de loja</h3><button class="modal-close" id="mClose">&times;</button></div>
     <div class="modal-body">
       ${lojasDisponiveis.map(l=>`
-        <div class="cost-line loja-item" data-id="${l.id}" style="cursor:pointer; grid-template-columns:1fr auto; align-items:center; padding:12px 4px;">
-          <span>${esc(l.nome)}</span>
-          ${l.id===lojaAtualId?'<span class="tag tag-preparado">Ativa</span>':''}
+        <div class="cost-line" data-id="${l.id}" style="grid-template-columns:1fr auto auto; align-items:center; padding:8px 4px;">
+          <span class="loja-item" data-id="${l.id}" style="cursor:pointer;">${esc(l.nome)}</span>
+          ${l.id===lojaAtualId?'<span class="tag tag-preparado">Ativa</span>':'<span></span>'}
+          <button class="btn btn-ghost btn-icon loja-rename" data-id="${l.id}" title="Renomear loja">✎</button>
         </div>
       `).join('')}
       <button class="btn btn-primary" id="btnNovaLoja" style="width:100%; margin-top:12px;">+ Nova loja</button>
@@ -1085,6 +1086,9 @@ function abrirMenuLojas(){
   document.getElementById('mCancel').addEventListener('click', closeModal);
   document.querySelectorAll('.loja-item').forEach(item=>{
     item.addEventListener('click', ()=>trocarDeLoja(item.dataset.id));
+  });
+  document.querySelectorAll('.loja-rename').forEach(btn=>{
+    btn.addEventListener('click', e=>{ e.stopPropagation(); renomearLoja(btn.dataset.id); });
   });
   document.getElementById('btnNovaLoja').addEventListener('click', criarNovaLoja);
 }
@@ -1103,6 +1107,24 @@ async function trocarDeLoja(id){
   renderLojaSwitcher();
   renderAll();
   toast('Loja trocada');
+}
+
+async function renomearLoja(id){
+  const loja = lojasDisponiveis.find(l=>l.id===id);
+  const novoNome = prompt('Novo nome da loja:', loja?loja.nome:'');
+  if(!novoNome || !novoNome.trim()) return;
+  const nome = novoNome.trim();
+  try{
+    await LOJAS_COL().doc(id).update({nome});
+    if(loja) loja.nome = nome;
+    lojasDisponiveis.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+    if(id===lojaAtualId){ state.nome = nome; renderLojaSwitcher(); }
+    toast('Loja renomeada');
+    abrirMenuLojas();
+  }catch(e){
+    console.error(e);
+    toast('Não consegui renomear — tente de novo.');
+  }
 }
 
 async function criarNovaLoja(){
