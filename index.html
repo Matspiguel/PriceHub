@@ -67,6 +67,19 @@ body{
   position:sticky; top:0; height:100vh;
 }
 .sidebar-top{display:flex; align-items:center; gap:11px; padding:22px 20px 18px;}
+.loja-switcher-btn{
+  display:flex; align-items:center; justify-content:space-between; gap:8px; width:calc(100% - 24px);
+  margin:0 12px 10px; padding:9px 12px; border-radius:10px; border:1px solid var(--border-strong);
+  background:var(--surface-2); color:var(--ink); font-family:var(--font-body); font-size:13px; font-weight:600;
+  cursor:pointer; text-align:left;
+}
+.loja-switcher-btn:hover{background:var(--surface); border-color:var(--primary-soft);}
+.loja-switcher-btn .loja-nome{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.loja-switcher-btn svg{width:14px; height:14px; flex-shrink:0; stroke:var(--ink-faint);}
+.loja-item{border-bottom:1px solid var(--border);}
+.loja-item:last-child{border-bottom:none;}
+.loja-item:hover{background:var(--surface-2);}
+
 .brand-mark{
   width:38px;height:38px;border-radius:11px; flex-shrink:0;
   background:linear-gradient(135deg, var(--primary), #FF8A65);
@@ -479,6 +492,7 @@ tbody tr:hover{background:var(--surface-2);}
       <div class="brand-mark">P</div>
       <div class="brand-name">Painel<span>Precificação</span></div>
     </div>
+    <div id="lojaSwitcher"></div>
     <nav class="side-nav" id="tabs">
       <button class="tab-btn active" data-tab="resumo">
         <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
@@ -665,7 +679,19 @@ try{
   db = firebase.firestore();
 }catch(e){ console.error('Erro ao iniciar Firebase', e); }
 
-const STATE_DOC = () => db.collection('app_data').doc('pricing_state');
+const STATE_DOC = () => db.collection('app_data').doc('pricing_state'); // documento antigo — mantido só pra migração automática na primeira vez
+const CONTA_DOC = () => db.collection('conta').doc('principal'); // {usuarios} — o login é compartilhado entre todas as lojas
+const LOJAS_COL = () => db.collection('lojas'); // cada documento é uma loja inteira (insumos, produtos, compras...), exceto usuarios
+
+let lojaAtualId = null;
+let lojasDisponiveis = []; // [{id, nome}] — só o necessário pra montar o seletor de lojas
+
+// Uma loja nova "nasce" assim: sem nenhum insumo/produto/venda da loja
+// anterior — só com os padrões genéricos (categorias, canais de venda) que
+// fazem sentido pra qualquer pastelaria/food service.
+function getBlankLojaState(){
+  return migrateState({insumos:[], bases:[], produtos:[], vendas:[], vendaBatches:[]});
+}
 
 let state = null; // { insumos, bases, produtos, custoFixo, colaboradores, vendas, vendaBatches, usuarios }
 let saveTimer = null;
@@ -959,14 +985,51 @@ function migrateState(s){
 
 async function loadState(){
   try{
-    const snap = await STATE_DOC().get();
-    if(snap.exists && snap.data() && Object.keys(snap.data()).length){
-      state = migrateState(snap.data());
+    const lojasSnap = await LOJAS_COL().get();
+    if(!lojasSnap.empty){
+      lojasDisponiveis = lojasSnap.docs.map(d=>({id:d.id, nome:(d.data()&&d.data().nome)||'Loja sem nome'})).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+      const salva = localStorage.getItem('pastelaria-loja-atual');
+      lojaAtualId = (salva && lojasDisponiveis.some(l=>l.id===salva)) ? salva : lojasDisponiveis[0].id;
+      const lojaDoc = lojasSnap.docs.find(d=>d.id===lojaAtualId);
+      const contaSnap = await CONTA_DOC().get();
+      const usuarios = (contaSnap.exists && contaSnap.data().usuarios) || [];
+      state = migrateState(Object.assign({}, lojaDoc.data(), {usuarios}));
+      localStorage.setItem('pastelaria-loja-atual', lojaAtualId);
+      return;
+    }
+    // Ainda não existe nenhuma loja no formato novo — se já tinha dados no
+    // formato antigo (documento único), migra pra virar a primeira loja,
+    // preservando tudo (só separa o login/usuarios pro documento de conta).
+    const oldSnap = await STATE_DOC().get();
+    if(oldSnap.exists && oldSnap.data() && Object.keys(oldSnap.data()).length){
+      const dadosAntigos = migrateState(oldSnap.data());
+      const usuarios = dadosAntigos.usuarios || [];
+      delete dadosAntigos.usuarios;
+      const nomeLoja = dadosAntigos.nomeLoja || 'Minha Loja';
+      const dadosLoja = Object.assign({nome:nomeLoja, criadaEm:new Date().toISOString()}, dadosAntigos);
+      const novaLojaRef = LOJAS_COL().doc();
+      await novaLojaRef.set(JSON.parse(JSON.stringify(dadosLoja)));
+      await CONTA_DOC().set({usuarios: JSON.parse(JSON.stringify(usuarios))});
+      lojaAtualId = novaLojaRef.id;
+      lojasDisponiveis = [{id:lojaAtualId, nome:nomeLoja}];
+      localStorage.setItem('pastelaria-loja-atual', lojaAtualId);
+      state = migrateState(Object.assign({}, dadosLoja, {usuarios}));
       return;
     }
   }catch(e){ console.error('Erro ao carregar dados', e); }
-  state = getSeed();
+  // Conta realmente nova, sem nada salvo ainda: cria a primeira loja com os
+  // dados de exemplo (getSeed) — é o que já acontecia antes dessa mudança.
+  const seed = getSeed();
+  const usuarios = seed.usuarios || [];
+  delete seed.usuarios;
+  const dadosLoja = Object.assign({nome:'Minha Loja', criadaEm:new Date().toISOString()}, seed);
+  const novaLojaRef = LOJAS_COL().doc();
+  lojaAtualId = novaLojaRef.id;
+  lojasDisponiveis = [{id:lojaAtualId, nome:'Minha Loja'}];
+  localStorage.setItem('pastelaria-loja-atual', lojaAtualId);
+  state = migrateState(Object.assign({}, dadosLoja, {usuarios}));
   await persist(true);
+  await CONTA_DOC().set({usuarios: JSON.parse(JSON.stringify(usuarios))});
 }
 
 async function persist(silent){
@@ -974,12 +1037,96 @@ async function persist(silent){
   try{
     // Strip undefined/functions so Firestore accepts the payload, and avoid
     // "no data" writes that would trip the exists-check above.
-    const payload = JSON.parse(JSON.stringify(state));
-    await STATE_DOC().set(payload);
+    const usuarios = state.usuarios || [];
+    const dadosLoja = Object.assign({}, state);
+    delete dadosLoja.usuarios;
+    const payloadLoja = JSON.parse(JSON.stringify(dadosLoja));
+    const payloadConta = JSON.parse(JSON.stringify({usuarios}));
+    await Promise.all([
+      LOJAS_COL().doc(lojaAtualId).set(payloadLoja),
+      CONTA_DOC().set(payloadConta),
+    ]);
     if(!silent) markSaving(false);
   }catch(e){
     console.error('Erro ao salvar', e);
     if(!silent) markSaving(false, true);
+  }
+}
+
+function renderLojaSwitcher(){
+  const el = document.getElementById('lojaSwitcher');
+  if(!el) return;
+  const atual = lojasDisponiveis.find(l=>l.id===lojaAtualId);
+  el.innerHTML = `
+    <button class="loja-switcher-btn" id="btnLojaSwitcher" title="Trocar de loja">
+      <span class="loja-nome">🏪 ${esc(atual?atual.nome:'Loja')}</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+  `;
+  document.getElementById('btnLojaSwitcher').addEventListener('click', abrirMenuLojas);
+}
+
+function abrirMenuLojas(){
+  openModal(`
+    <div class="modal-head"><h3>Trocar de loja</h3><button class="modal-close" id="mClose">&times;</button></div>
+    <div class="modal-body">
+      ${lojasDisponiveis.map(l=>`
+        <div class="cost-line loja-item" data-id="${l.id}" style="cursor:pointer; grid-template-columns:1fr auto; align-items:center; padding:12px 4px;">
+          <span>${esc(l.nome)}</span>
+          ${l.id===lojaAtualId?'<span class="tag tag-preparado">Ativa</span>':''}
+        </div>
+      `).join('')}
+      <button class="btn btn-primary" id="btnNovaLoja" style="width:100%; margin-top:12px;">+ Nova loja</button>
+      <div class="field-help" style="margin-top:8px;">Uma loja nova nasce em branco — sem os insumos, produtos ou vendas das outras. O login (Equipe) é o mesmo pra todas.</div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" id="mCancel">Fechar</button></div>
+  `);
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mCancel').addEventListener('click', closeModal);
+  document.querySelectorAll('.loja-item').forEach(item=>{
+    item.addEventListener('click', ()=>trocarDeLoja(item.dataset.id));
+  });
+  document.getElementById('btnNovaLoja').addEventListener('click', criarNovaLoja);
+}
+
+async function trocarDeLoja(id){
+  if(id===lojaAtualId){ closeModal(); return; }
+  closeModal();
+  toast('Trocando de loja...');
+  await persist(true); // garante que a loja atual está salva antes de sair dela
+  lojaAtualId = id;
+  localStorage.setItem('pastelaria-loja-atual', id);
+  const doc = await LOJAS_COL().doc(id).get();
+  const usuarios = state.usuarios; // login continua o mesmo — não recarrega da conta de novo
+  state = migrateState(Object.assign({}, doc.data(), {usuarios}));
+  recalcBases();
+  renderLojaSwitcher();
+  renderAll();
+  toast('Loja trocada');
+}
+
+async function criarNovaLoja(){
+  const nome = prompt('Nome da nova loja:');
+  if(!nome || !nome.trim()) return;
+  closeModal();
+  toast('Criando loja...');
+  try{
+    const usuarios = state.usuarios;
+    const dadosLoja = Object.assign({nome:nome.trim(), criadaEm:new Date().toISOString()}, getBlankLojaState());
+    const ref = LOJAS_COL().doc();
+    await ref.set(JSON.parse(JSON.stringify(dadosLoja)));
+    lojasDisponiveis.push({id:ref.id, nome:nome.trim()});
+    lojasDisponiveis.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+    lojaAtualId = ref.id;
+    localStorage.setItem('pastelaria-loja-atual', ref.id);
+    state = migrateState(Object.assign({}, dadosLoja, {usuarios}));
+    recalcBases();
+    renderLojaSwitcher();
+    renderAll();
+    toast(`Loja "${nome.trim()}" criada`);
+  }catch(e){
+    console.error(e);
+    toast('Não consegui criar a loja — tente de novo.');
   }
 }
 
@@ -1304,6 +1451,7 @@ function afterLogin(){
   appRenderedOnce = true;
   recalcBases();
   setupTabs();
+  renderLojaSwitcher();
   renderAll();
 }
 
